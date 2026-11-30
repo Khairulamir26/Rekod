@@ -801,6 +801,65 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-variant-numeric: tabular-nums;
 }
 
+/* Borang Ujian Hafazan (Ijazah) */
+.uj-senarai { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.uj-minggu {
+  border: 1px solid var(--garis);
+  border-radius: var(--r);
+  background: var(--kad);
+  overflow: hidden;
+}
+.uj-minggu.uj-buka { border-color: var(--hijau); }
+.uj-kepala {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  background: none;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.uj-minggu.uj-buka .uj-kepala { background: var(--hijau-muda); }
+.uj-nombor {
+  flex: 0 0 auto;
+  font-weight: 800;
+  font-size: .9rem;
+  color: var(--hijau-gelap);
+  font-variant-numeric: tabular-nums;
+}
+.uj-perinci { flex: 1 1 auto; min-width: 0; }
+.uj-markah {
+  flex: 0 0 auto;
+  font-weight: 800;
+  font-size: .92rem;
+  color: var(--teks);
+  font-variant-numeric: tabular-nums;
+}
+.uj-borang { padding: 0 12px 12px; }
+.uj-soalan {
+  border-top: 1px solid var(--garis);
+  padding-top: 12px;
+  margin-top: 4px;
+}
+.uj-soalan-tajuk {
+  font-weight: 700;
+  font-size: .88rem;
+  color: var(--hijau-gelap);
+  margin-bottom: 8px;
+}
+.uj-soalan-tajuk .kecil { font-weight: 600; }
+.uj-jumlah {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--garis);
+  font-size: .92rem;
+  color: var(--teks-lembut);
+}
+.uj-jumlah b { color: var(--hijau-gelap); font-size: 1.1rem; }
+
 .jadual-kotak { overflow-x: auto; }
 table.jadual { width: 100%; border-collapse: collapse; font-size: .82rem; }
 table.jadual th, table.jadual td { padding: 8px 6px; border-bottom: 1px solid var(--garis); text-align: left; }

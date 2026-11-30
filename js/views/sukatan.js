@@ -16,6 +16,9 @@ CT.views.sukatan = (function () {
   var tapisProgram = 'diploma';
   var paparJadual = false;
   var paparGraf = false;
+  /* Borang Ujian Hafazan ialah paparan kedua dalam tab ini, dan hanya untuk
+     Ijazah: Diploma dinilai mengikut muka surat dihantar, bukan markah. */
+  var paparUjian = false;
 
   function lencanaStatus(status) {
     var kelas = {
@@ -224,6 +227,80 @@ CT.views.sukatan = (function () {
     return kotak;
   }
 
+  /* ---------- Ujian Hafazan (Ijazah) ---------- */
+
+  function barisUjian(k) {
+    var baris = document.createElement('button');
+    baris.type = 'button';
+    baris.className = 'sk-baris';
+
+    var sudah = Math.max(0, Math.min(100, k.peratus));
+    var segmen = '';
+    if (sudah > 0) {
+      segmen += '<span class="sk-sudah" style="width:' + sudah.toFixed(2) + '%"></span>';
+    }
+    if (sudah < 100) { segmen += '<span class="sk-baki"></span>'; }
+
+    baris.innerHTML =
+      '<span class="sk-kepala">' +
+      '<span class="tumbuh"><span class="murid-nama">' + u.selamat(k.murid.nama) + '</span> ' +
+      '<span class="kecil">' + u.selamat(CT.sukatan.namaTahap('ijazah', k.murid.hifz || '-')) +
+      '</span></span>' +
+      '<span class="lencana' + (k.mingguBermarkah ? '' : ' lencana-kelabu') + '">' +
+      k.mingguBermarkah + ' / ' + CT.ujian.MINGGU_MAKS + ' minggu</span>' +
+      '</span>' +
+      '<span class="sk-trek" style="width:100%">' + segmen + '</span>' +
+      '<span class="sk-angka">' +
+      '<span><b>' + nombor(k.jumlah, 2) + '</b> / ' + k.maks + ' markah</span>' +
+      '<span>' + k.peratus + '%</span>' +
+      '</span>';
+
+    baris.setAttribute('aria-label', k.murid.nama + ': ' + nombor(k.jumlah, 2) +
+      ' daripada ' + k.maks + ' markah, ' + k.mingguBermarkah + ' minggu diuji.');
+    baris.addEventListener('click', function () { CT.borangUjian.buka(k.murid.id); });
+    return baris;
+  }
+
+  function senaraiUjian(skrin) {
+    var senarai = CT.ujian.senaraiIjazah();
+
+    if (!senarai.length) {
+      var kosong = CT.ui.kosong('Tiada pelajar Ijazah',
+        'Borang Ujian Hafazan hanya untuk pelajar Ijazah. Tukar program murid ' +
+        'dalam tab Murid.');
+      kosong.classList.add('jarak-atas');
+      skrin.appendChild(kosong);
+      return;
+    }
+
+    var diuji = senarai.filter(function (k) { return k.mingguBermarkah > 0; });
+    var jumlahMarkah = diuji.reduce(function (n, k) { return n + k.jumlah; }, 0);
+
+    var statistik = document.createElement('div');
+    statistik.className = 'statistik statistik-dua jarak-atas';
+    statistik.innerHTML =
+      '<div class="stat"><b>' + senarai.length + '</b><span>Pelajar Ijazah</span></div>' +
+      '<div class="stat"><b>' + (diuji.length
+        ? nombor(jumlahMarkah / diuji.length, 1) : '-') +
+      '</b><span>Purata markah / ' + CT.ujian.MARKAH_PENUH + '</span></div>';
+    skrin.appendChild(statistik);
+
+    var kad = document.createElement('div');
+    kad.className = 'kad jarak-atas';
+    kad.innerHTML =
+      '<p class="seksyen-tajuk">Borang Ujian Hafazan</p>' +
+      '<p class="kecil">14 minggu &middot; dua soalan seminggu &middot; ' +
+      CT.ujian.MARKAH_SOALAN + ' markah setiap soalan &middot; ' +
+      CT.ujian.MARKAH_PENUH + ' markah semester. Tekan nama pelajar untuk ' +
+      'mengisi borangnya.</p>';
+
+    var senaraiBar = document.createElement('div');
+    senaraiBar.className = 'sk-senarai';
+    senarai.forEach(function (k) { senaraiBar.appendChild(barisUjian(k)); });
+    kad.appendChild(senaraiBar);
+    skrin.appendChild(kad);
+  }
+
   /* ---------- Halaman ---------- */
   function render(skrin) {
     var hariIni = u.hariIni();
@@ -258,7 +335,10 @@ CT.views.sukatan = (function () {
 
       '<p class="kecil" style="margin-top:10px">Semester ini <b>' + minggu +
       ' minggu</b> &middot; ' + panjang + ' hari. Julat ini digunakan untuk ' +
-      'kiraan ketidakhadiran semester dalam tab Kehadiran.</p>';
+      'kiraan ketidakhadiran semester dalam tab Kehadiran.</p>' +
+
+      '<button class="butang butang-luar butang-penuh butang-kecil jarak-atas" ' +
+      'type="button" data-semester-baharu>Mula Semester Baharu</button>';
 
     var medanMula = kadSemester.querySelector('#sk-mula');
     CT.ui.hiasTarikh(medanMula);       // paparkan format tarikh Malaysia
@@ -287,6 +367,20 @@ CT.views.sukatan = (function () {
       CT.ui.toast('Hari terakhir semester dikemas kini.');
       CT.app.segarSemula();
     });
+    kadSemester.querySelector('[data-semester-baharu]')
+      .addEventListener('click', function () { CT.semesterBaharu.buka(); });
+
+    /* Notis lembut apabila semester lepas sudah tamat. Ia tidak mengubah
+       apa-apa sendiri — guru yang menekan butangnya. */
+    if (CT.semester.sudahTamat(hariIni)) {
+      var notisTamat = document.createElement('div');
+      notisTamat.className = 'notis notis-cuti jarak-atas';
+      notisTamat.innerHTML = '<b>Semester ini sudah tamat pada ' +
+        u.selamat(u.tarikhRingkas(akhir)) + '.</b> Tekan "Mula Semester Baharu" ' +
+        'untuk menetapkan tarikh baharu dan membersihkan rekod semester lepas.';
+      kadSemester.appendChild(notisTamat);
+    }
+
     skrin.appendChild(kadSemester);
 
     /* Tapis program */
@@ -301,11 +395,32 @@ CT.views.sukatan = (function () {
       b.className = tapisProgram === p[0] ? 'aktif' : '';
       b.addEventListener('click', function () {
         tapisProgram = p[0];
+        if (p[0] !== 'ijazah') { paparUjian = false; }
         CT.app.segarSemula();
       });
       tapis.appendChild(b);
     });
     skrin.appendChild(tapis);
+
+    /* Paparan kedua untuk Ijazah sahaja. */
+    if (tapisProgram === 'ijazah') {
+      var tapisPapar = document.createElement('div');
+      tapisPapar.className = 'tapis jarak-atas';
+      [[false, 'Sukatan'], [true, 'Ujian Hafazan']].forEach(function (x) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = x[1];
+        b.className = paparUjian === x[0] ? 'aktif' : '';
+        b.addEventListener('click', function () {
+          paparUjian = x[0];
+          CT.app.segarSemula();
+        });
+        tapisPapar.appendChild(b);
+      });
+      skrin.appendChild(tapisPapar);
+
+      if (paparUjian) { senaraiUjian(skrin); return; }
+    }
 
     /* Data */
     var semua = CT.sukatan.kiraSemua(hariIni);

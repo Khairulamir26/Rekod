@@ -149,6 +149,8 @@ seperti di atas dan buka `http://<alamat-IP-komputer>:8080` pada telefon.
 | Data | Tempat simpan | Kunci |
 |---|---|---|
 | Murid, kehadiran, rekod, nota, acara, pasukan, tetapan | `localStorage` (awalan `classtrack.v1.`) | tarikh `YYYY-MM-DD` untuk kehadiran & rekod |
+| Markah Ujian Hafazan | `localStorage` | `ujian` → murid → minggu 1-14 |
+| Titik undur reset / pemulihan | `localStorage` | `pulihBalik` |
 | Cache cuti umum | `localStorage` | `classtrack.v1.cuti.<tahun>` |
 | PDF juz Al-Quran | `IndexedDB` (`classtrack-fail`) | `juz-1` … `juz-30` |
 
@@ -234,7 +236,62 @@ Dua tetapan di kepala fail `.gs` boleh diubah: `TULIS_CATATAN` dan
 jika data minggu itu belum dieksport. Ia hilang sebaik eksport dibuat dan
 boleh ditutup untuk hari itu.
 
-## 9. Bahagian yang masih menggunakan data prototaip
+## 9. Ujian Hafazan (pelajar Ijazah)
+
+Pelajar Ijazah mengikuti sukatan I'adah yang sama seperti sebelum ini, tetapi
+dinilai dengan markah, bukan dengan muka surat dihantar. Borang dalam aplikasi
+mengikut "Borang Ujian Hafazan I'adah Hifz Al-Quran":
+
+- 14 minggu (M01–M14), dua soalan setiap minggu.
+- **2.5 markah** setiap soalan → **5 markah** seminggu → **70 markah** semester.
+- Setiap minggu: tarikh, juzuk, dan bagi setiap soalan — surah, ayat, markah.
+- Surah dipilih daripada senarai penuh 114 surah (`js/surah.js`), bukan ditaip,
+  supaya ejaan kekal sama. Bilangan ayat setiap surah disimpan bersama, jadi
+  nombor ayat yang mustahil (contoh ayat 999 dalam Yasin) ditolak sebelum
+  disimpan. Teks bukan nombor seperti "akhir surah" tetap diterima.
+- Lajur MAQRA dalam borang kertas sengaja ditinggalkan: ia dibulatkan dengan
+  tangan dan tidak digunakan dalam pengiraan markah.
+- Juz dalam sukatan I'adah pelajar ditanda "· sukatan" dalam pemilih juzuk.
+
+**Di mana:** tab Sukatan → tapisan **Ijazah** → paparan **Ujian Hafazan**.
+Tekan nama pelajar untuk membuka borang 14 minggunya. Satu minggu terbuka pada
+satu masa.
+
+**Simpanan:** kunci `ujian`, berbentuk
+`{ muridId: { "1": { tarikh, juzuk, s1:{surah,ayat,markah}, s2:{...} } } }`.
+Minggu yang kosong sepenuhnya tidak disimpan, jadi kiraan "minggu diisi"
+sentiasa benar. Markah ini termasuk dalam fail sandaran dan dalam eksport CSV
+**Markah ujian**.
+
+## 10. Mula Semester Baharu
+
+Satu-satunya tempat dalam aplikasi yang membuang data berkelompok. Tab Sukatan
+→ **Mula Semester Baharu**. Tiga langkah dalam satu skrin:
+
+1. **Sandaran** — muat turun fail sandaran, atau akui yang sudah ada. Butang
+   reset kekal mati sehingga langkah ini selesai.
+2. **Tarikh** — hari pertama dan hari terakhir semester baharu, dengan panjang
+   semester dikira terus (contoh: 10/11/2026 – 12/02/2027 = 14 minggu, 95 hari).
+3. **Apa yang dibuang** — kehadiran, rekod bacaan, markah ujian dan nota harian
+   ditanda secara lalai; nota lain dan acara kalendar tidak. Setiap pilihan
+   menunjukkan berapa banyak yang akan dibuang.
+
+Perlindungan:
+
+- **Senarai murid tidak pernah disentuh** di sini — nama, matrik, halaqah,
+  program dan tahap semuanya kekal.
+- **Titik undur disimpan sebelum apa-apa dibuang.** Jika titik undur itu gagal
+  ditulis, reset dibatalkan sepenuhnya. Reset boleh dibatalkan melalui
+  Tentang & Sandaran → *Batalkan pemulihan terakhir*.
+- Butang reset memerlukan dua tekan, dan pengesahan itu luput selepas 5 saat.
+- Peringatan eksport mingguan dimulakan semula supaya ia tidak mengira minggu
+  semester lepas.
+
+Tarikh lalai semester berada dalam `js/semester.js` (`LALAI_MULA`,
+`LALAI_AKHIR`) dan `js/sukatan.js` (`TARIKH_MULA_LALAI`, `TARIKH_AKHIR_LALAI`).
+Nilai lalai hanya digunakan pada peranti yang belum pernah menetapkan tarikh.
+
+## 11. Bahagian yang masih menggunakan data prototaip
 
 - **Pasukan / jabatan** — senarai guru, peranan dan tahap akses disimpan pada
   peranti ini sahaja. "Guru aktif" menggantikan log masuk sebenar.
@@ -251,7 +308,7 @@ boleh ditutup untuk hari itu.
 - **Murid contoh** — butang "Muat 5 murid contoh" hanya muncul apabila senarai
   murid kosong.
 
-## 10. Langkah ke arah aplikasi sebenar (akaun + pangkalan data awan)
+## 12. Langkah ke arah aplikasi sebenar (akaun + pangkalan data awan)
 
 1. **Log masuk guru** — sambungkan pembekal identiti universiti (SSO/Google
    Workspace) atau e-mel + kata laluan. Ganti pemilih "Guru aktif" dalam tab
@@ -275,7 +332,7 @@ boleh ditutup untuk hari itu.
 7. **Perlindungan data murid** — HTTPS wajib, penyulitan semasa rehat, dasar
    simpanan data, dan kebenaran penjaga selaras PDPA Malaysia.
 
-## 11. Nota penyelenggaraan
+## 13. Nota penyelenggaraan
 
 - Setiap kali fail aplikasi diubah, naikkan `VERSI` dalam `sw.js`
   (contoh: `classtrack-v1.0.0` → `classtrack-v1.0.1`) supaya cache lama

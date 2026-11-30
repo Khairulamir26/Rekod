@@ -20,8 +20,8 @@ window.CT = window.CT || {};
   /* Lapan kunci ini ialah keseluruhan data guru. Fail besar (PDF, logo) dalam
      IndexedDB sengaja tidak disertakan: logo datang daripada aplikasi, dan
      PDF boleh dimuat semula — kedua-duanya bukan hasil kerja guru. */
-  var KUNCI_DATA = ['murid', 'kehadiran', 'hadirButiran', 'rekod', 'nota',
-    'acara', 'pasukan', 'tetapan'];
+  var KUNCI_DATA = ['murid', 'kehadiran', 'hadirButiran', 'rekod', 'ujian',
+    'nota', 'acara', 'pasukan', 'tetapan'];
 
   var KUNCI_UNDUR = 'pulihBalik';
   var JENIS = 'e-dawam-sandaran';
@@ -52,8 +52,19 @@ window.CT = window.CT || {};
       hariKehadiran: bilPeta(data.kehadiran),
       hariRekod: bilPeta(data.rekod),
       nota: (data.nota || []).length,
-      hariAcara: bilPeta(data.acara)
+      hariAcara: bilPeta(data.acara),
+      mingguUjian: bilMinggu(data.ujian)
     };
+  }
+
+  /* Markah ujian disimpan sebagai { muridId: { minggu: ... } }, jadi yang
+     dikira ialah jumlah minggu merentas semua murid, bukan bilangan murid. */
+  function bilMinggu(peta) {
+    if (!peta || typeof peta !== 'object') { return 0; }
+    return Object.keys(peta).reduce(function (jumlah, id) {
+      var isi = peta[id];
+      return jumlah + (isi && typeof isi === 'object' ? Object.keys(isi).length : 0);
+    }, 0);
   }
 
   function bina() {
@@ -116,7 +127,7 @@ window.CT = window.CT || {};
     if (d.murid !== null && d.murid !== undefined && !Array.isArray(d.murid)) {
       return { sah: false, sebab: 'Senarai murid dalam fail ini rosak.' };
     }
-    var rosak = ['kehadiran', 'hadirButiran', 'rekod', 'acara'].filter(function (k) {
+    var rosak = ['kehadiran', 'hadirButiran', 'rekod', 'ujian', 'acara'].filter(function (k) {
       return !petaSah(d[k]);
     });
     if (rosak.length) {
@@ -134,6 +145,7 @@ window.CT = window.CT || {};
       { label: 'Murid', fail: fail.murid, peranti: kini.murid },
       { label: 'Hari kehadiran', fail: fail.hariKehadiran, peranti: kini.hariKehadiran },
       { label: 'Hari rekod bacaan', fail: fail.hariRekod, peranti: kini.hariRekod },
+      { label: 'Minggu ujian hafazan', fail: fail.mingguUjian, peranti: kini.mingguUjian },
       { label: 'Nota', fail: fail.nota, peranti: kini.nota },
       { label: 'Hari acara', fail: fail.hariAcara, peranti: kini.hariAcara }
     ];
@@ -142,7 +154,7 @@ window.CT = window.CT || {};
   /* ---------- Menulis semula data ---------- */
 
   function laporSemua() {
-    ['murid', 'kehadiran', 'rekod', 'nota', 'acara', 'pasukan', 'tetapan']
+    ['murid', 'kehadiran', 'rekod', 'ujian', 'nota', 'acara', 'pasukan', 'tetapan']
       .forEach(function (p) { CT.store.lapor(p); });
   }
 
@@ -229,6 +241,27 @@ window.CT = window.CT || {};
     CT.store.tulis(kunci, hasil);
   }
 
+  /* Markah ujian bersarang mengikut murid, bukan mengikut tarikh, jadi ia
+     tidak boleh menggunakan gabungPetaMurid. Minggu yang sudah ada pada
+     peranti ini tidak pernah ditimpa. */
+  function gabungUjian(dariFail, petaId, kira) {
+    var sedia = CT.store.baca('ujian', {}) || {};
+    var hasil = {};
+    Object.keys(sedia).forEach(function (id) { hasil[id] = Object.assign({}, sedia[id]); });
+
+    Object.keys(dariFail || {}).forEach(function (idFail) {
+      var id = petaId[idFail] || idFail;
+      var isi = dariFail[idFail] || {};
+      if (!hasil[id]) { hasil[id] = {}; }
+      Object.keys(isi).forEach(function (n) {
+        if (hasil[id][n] === undefined) { hasil[id][n] = isi[n]; kira.ujian++; }
+      });
+      if (!Object.keys(hasil[id]).length) { delete hasil[id]; }
+    });
+
+    CT.store.tulis('ujian', hasil);
+  }
+
   function gabungAcara(dariFail, kira) {
     var sedia = CT.store.baca('acara', {}) || {};
     var hasil = {};
@@ -272,7 +305,7 @@ window.CT = window.CT || {};
   }
 
   function tulisGabung(data) {
-    var kira = { murid: 0, hari: 0, entri: 0, nota: 0, acara: 0, ahli: 0 };
+    var kira = { murid: 0, hari: 0, entri: 0, ujian: 0, nota: 0, acara: 0, ahli: 0 };
 
     var padan = petakanMurid(data.murid || [], CT.store.baca('murid', []) || []);
     if (padan.baharu.length) {
@@ -283,6 +316,7 @@ window.CT = window.CT || {};
     gabungPetaMurid('kehadiran', data.kehadiran, padan.peta, kira);
     gabungPetaMurid('hadirButiran', data.hadirButiran, padan.peta, kira);
     gabungPetaMurid('rekod', data.rekod, padan.peta, kira);
+    gabungUjian(data.ujian, padan.peta, kira);
     gabungAcara(data.acara, kira);
     gabungSenarai('nota', data.nota, padan.peta, kira, 'nota');
     gabungSenarai('pasukan', data.pasukan, padan.peta, kira, 'ahli');
@@ -307,6 +341,13 @@ window.CT = window.CT || {};
       dicipta: new Date().toISOString(),
       data: petikan.data
     });
+  }
+
+  /* Menyimpan keadaan semasa sebagai titik undur tanpa memulihkan apa-apa.
+     Digunakan oleh "Mula Semester Baharu", supaya reset boleh dibatalkan
+     dengan cara yang sama seperti pemulihan sandaran. */
+  function titikUndurBaharu() {
+    return simpanUndur(bina());
   }
 
   function titikUndur() {
@@ -532,6 +573,53 @@ window.CT = window.CT || {};
     return csv(baris);
   }
 
+  /* Markah Ujian Hafazan: satu baris bagi setiap minggu yang ada data, diikuti
+     blok ringkasan jumlah setiap pelajar. Format panjang dipilih kerana ia
+     membawa surah dan ayat; borang kertas pula satu muka surat bagi seorang
+     pelajar, yang tidak sesuai untuk satu fail CSV. */
+  function csvUjian() {
+    var baris = [['Ujian Hafazan I\'adah'],
+      ['Semester', u.tarikhRingkas(CT.sukatan.tarikhMula()),
+        'hingga', u.tarikhRingkas(CT.sukatan.tarikhAkhir())],
+      [],
+      ['Nama', 'No. Matrik', 'I\'adah', 'Minggu', 'Tarikh', 'Juzuk',
+        'Surah 1', 'Ayat 1', 'Markah 1', 'Surah 2', 'Ayat 2', 'Markah 2',
+        'Markah minggu']];
+
+    var senarai = CT.ujian.senaraiIjazah();
+
+    senarai.forEach(function (k) {
+      var rekod = CT.ujian.untukMurid(k.murid.id);
+      for (var n = 1; n <= CT.ujian.MINGGU_MAKS; n++) {
+        var m = rekod[String(n)];
+        if (!m) { continue; }
+        var s1 = m.s1 || {};
+        var s2 = m.s2 || {};
+        var markah = CT.ujian.markahMinggu(m);
+        baris.push([
+          k.murid.nama || '', k.murid.matrik || '', k.murid.hifz || '',
+          'M' + u.pad(n), m.tarikh ? u.tarikhRingkas(m.tarikh) : '', m.juzuk || '',
+          s1.surah ? CT.surah.label(s1.surah) : '', s1.ayat || '',
+          s1.markah === undefined ? '' : s1.markah,
+          s2.surah ? CT.surah.label(s2.surah) : '', s2.ayat || '',
+          s2.markah === undefined ? '' : s2.markah,
+          markah === null ? '' : markah
+        ]);
+      }
+    });
+
+    baris.push([]);
+    baris.push(['Ringkasan']);
+    baris.push(['Nama', 'No. Matrik', 'I\'adah', 'Minggu diuji',
+      'Jumlah markah', 'Markah penuh', 'Peratus']);
+    senarai.forEach(function (k) {
+      baris.push([k.murid.nama || '', k.murid.matrik || '', k.murid.hifz || '',
+        k.mingguBermarkah, k.jumlah, k.maks, k.peratus + '%']);
+    });
+
+    return csv(baris);
+  }
+
   function csvRingkasan() {
     var j = CT.ringkasan.julat();
     var baris = [
@@ -568,6 +656,7 @@ window.CT = window.CT || {};
     pulih: pulih,
 
     titikUndur: titikUndur,
+    titikUndurBaharu: titikUndurBaharu,
     undur: undur,
     buangUndur: buangUndur,
 
@@ -584,6 +673,7 @@ window.CT = window.CT || {};
     csvMurid: csvMurid,
     csvKehadiran: csvKehadiran,
     csvRekod: csvRekod,
-    csvRingkasan: csvRingkasan
+    csvRingkasan: csvRingkasan,
+    csvUjian: csvUjian
   };
 })();

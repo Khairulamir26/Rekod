@@ -180,7 +180,8 @@ CT.tentang = (function () {
       ['Ringkasan semester', 'ringkasan', s.csvRingkasan],
       ['Senarai murid', 'murid', s.csvMurid],
       ['Kehadiran penuh', 'kehadiran', s.csvKehadiran],
-      ['Rekod bacaan', 'rekod', s.csvRekod]
+      ['Rekod bacaan', 'rekod', s.csvRekod],
+      ['Markah ujian', 'ujian', s.csvUjian]
     ].forEach(function (x) {
       baris.appendChild(butang(x[0], 'butang-luar butang-kecil tumbuh', function () {
         s.muatTurun('e-dawam-' + x[1] + '-' + u.hariIni() + '.csv', x[2](),

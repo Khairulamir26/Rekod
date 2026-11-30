@@ -39,8 +39,11 @@ window.CT = window.CT || {};
 
   /* Julat semester semasa. Guru boleh menggantikan kedua-duanya dalam tab
      Sukatan; nilai ini hanya nilai lalai. */
-  var TARIKH_MULA_LALAI = '2026-06-22';
-  var TARIKH_AKHIR_LALAI = '2026-09-25';
+  /* Semester semasa: 14 minggu, 10 November 2026 hingga 12 Februari 2027.
+     Ini hanya nilai lalai bagi peranti yang belum pernah menetapkannya —
+     guru menukar tarikh melalui tab Sukatan atau "Mula Semester Baharu". */
+  var TARIKH_MULA_LALAI = '2026-11-10';
+  var TARIKH_AKHIR_LALAI = '2027-02-12';
 
   function program(kunci) {
     return PROGRAM[kunci] || PROGRAM.diploma;
