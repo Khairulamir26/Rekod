@@ -860,6 +860,22 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .uj-jumlah b { color: var(--hijau-gelap); font-size: 1.1rem; }
 
+/* Tindakan jarang di hujung senarai: sengaja kabur supaya ia tidak menarik
+   tekanan yang tidak disengajakan, tetapi masih boleh dibaca dan ditekan. */
+.reset-kabur {
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--garis);
+  opacity: .62;
+}
+.reset-kabur:hover, .reset-kabur:focus-within { opacity: 1; }
+.reset-kabur .kecil { margin-bottom: 8px; }
+.butang-kabur {
+  color: var(--teks-lembut);
+  border-color: var(--garis);
+  font-weight: 600;
+}
+
 .jadual-kotak { overflow-x: auto; }
 table.jadual { width: 100%; border-collapse: collapse; font-size: .82rem; }
 table.jadual th, table.jadual td { padding: 8px 6px; border-bottom: 1px solid var(--garis); text-align: left; }

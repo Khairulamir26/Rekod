@@ -13,6 +13,9 @@ CT.views.murid = (function () {
 
   var u = CT.util;
   var carian = '';
+  /* Keadaan amaran bar dikira sekali bagi setiap lukisan senarai, bukan
+     sekali bagi setiap kad: ia membaca semua tarikh kehadiran semester. */
+  var petaBar = {};
 
   /* Susunan kumpulan pada senarai: Diploma dahulu sehingga habis, kemudian
      Ijazah. Murid tanpa program dikira sebagai Diploma, sama seperti tab
@@ -55,6 +58,15 @@ CT.views.murid = (function () {
       u.selamat(CT.jadual.namaHari(CT.jadual.hariIjazah(m))) + '</span>';
   }
 
+  /* Lencana kecil yang hanya muncul apabila murid sudah melepasi had
+     ketidakhadiran tanpa makluman. Ia tiada pada kad murid yang lain, jadi
+     senarai kekal senyap sehingga ada sebab. */
+  function lencanaBar(m) {
+    var k = petaBar[m.id];
+    if (!k || !k.layak) { return ''; }
+    return '<span class="lencana lencana-merah">Layak dibar &middot; ' + k.bil + '</span>';
+  }
+
   function kadMurid(m) {
     var butang = document.createElement('button');
     butang.type = 'button';
@@ -69,6 +81,7 @@ CT.views.murid = (function () {
       '<span class="lencana lencana-biru">' +
       u.selamat(CT.sukatan.namaTahap(m.program, m.hifz || '-')) + '</span>' +
       lencanaHari(m) +
+      lencanaBar(m) +
       '</span>';
     butang.addEventListener('click', function () { bukaProfil(m.id); });
     return butang;
@@ -234,6 +247,9 @@ CT.views.murid = (function () {
       '<button class="butang butang-bahaya butang-penuh jarak-atas" type="button" data-padam>' +
       'Padam murid</button>';
 
+    var kadBar = kadAmaranBar(m);
+    if (kadBar) { kotak.insertBefore(kadBar, kotak.querySelector('.baris-lipat')); }
+
     kotak.querySelector('[data-sunting]').addEventListener('click', function () {
       bukaBorang(m);
     });
@@ -253,6 +269,44 @@ CT.views.murid = (function () {
     });
 
     CT.ui.bukaLapisan('Profil Murid', kotak);
+  }
+
+  /* ---------- Amaran bar ketidakhadiran ---------- */
+
+  /* Hanya dipaparkan apabila had sudah dilepasi. Di bawah had, kad ini tidak
+     wujud langsung — guru tidak perlu melihat kiraan yang belum bermakna. */
+  function kadAmaranBar(m) {
+    var k = CT.bar.keadaan(m);
+    if (!k.layak) { return null; }
+
+    var kad = document.createElement('div');
+    kad.className = 'kad jarak-atas';
+    kad.innerHTML =
+      '<p class="tebal" style="margin-bottom:2px">Amaran ketidakhadiran</p>' +
+      '<p class="kecil"><b>' + k.bil + ' kali</b> tidak hadir tanpa makluman. ' +
+      'Had ' + u.selamat(CT.sukatan.program(CT.jadual.programMurid(m)).nama) +
+      ' ialah ' + k.had + ' kali.</p>' +
+      '<div class="baris-lipat" style="margin-top:10px">' +
+      k.tarikh.map(function (t) {
+        var p = u.pecah(t);
+        return '<span class="lencana cip-tarikh">' +
+          u.selamat(CT.jadual.namaHariPendek(u.hariMinggu(t))) + ' ' +
+          u.selamat(('0' + p.hari).slice(-2) + '/' + ('0' + p.bulan).slice(-2)) +
+          '</span>';
+      }).join('') + '</div>' +
+      (k.belumDitanda
+        ? '<p class="kecil" style="margin-top:10px"><b>' + k.belumDitanda +
+          '</b> ketidakhadiran lain belum ditanda sebabnya, jadi ia tidak dikira ' +
+          'di sini. Semak dalam tab Kehadiran jika perlu.</p>'
+        : '') +
+      '<button class="butang butang-bahaya butang-penuh jarak-atas" type="button" ' +
+      'data-surat>Muat turun surat amaran (PDF)</button>';
+
+    kad.querySelector('[data-surat]').addEventListener('click', function () {
+      CT.bar.muatTurun(m, k);
+      CT.ui.toast('Surat amaran dimuat turun.');
+    });
+    return kad;
   }
 
   /* ---------- Data contoh (pilihan guru) ---------- */
@@ -291,6 +345,12 @@ CT.views.murid = (function () {
     skrin.appendChild(seksyen);
 
     function lukisSenarai() {
+      var tarikhSemester = CT.ringkasan.tarikhDiambil();
+      petaBar = {};
+      semua.forEach(function (m) {
+        petaBar[m.id] = CT.bar.keadaan(m, tarikhSemester);
+      });
+
       seksyen.innerHTML = '';
       if (!semua.length) {
         var butang = document.createElement('button');

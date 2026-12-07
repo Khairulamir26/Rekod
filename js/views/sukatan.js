@@ -16,9 +16,6 @@ CT.views.sukatan = (function () {
   var tapisProgram = 'diploma';
   var paparJadual = false;
   var paparGraf = false;
-  /* Borang Ujian Hafazan ialah paparan kedua dalam tab ini, dan hanya untuk
-     Ijazah: Diploma dinilai mengikut muka surat dihantar, bukan markah. */
-  var paparUjian = false;
 
   function lencanaStatus(status) {
     var kelas = {
@@ -395,31 +392,19 @@ CT.views.sukatan = (function () {
       b.className = tapisProgram === p[0] ? 'aktif' : '';
       b.addEventListener('click', function () {
         tapisProgram = p[0];
-        if (p[0] !== 'ijazah') { paparUjian = false; }
         CT.app.segarSemula();
       });
       tapis.appendChild(b);
     });
     skrin.appendChild(tapis);
 
-    /* Paparan kedua untuk Ijazah sahaja. */
+    /* Pelajar Ijazah dinilai melalui Ujian Hafazan mingguan, bukan melalui
+       muka surat dihantar. Carta sukatan tidak dipaparkan untuk mereka —
+       ia bukan ukuran sebenar bagi program ini. Muka surat masih boleh
+       direkod dalam tab Rekod sebagai catatan sampingan. */
     if (tapisProgram === 'ijazah') {
-      var tapisPapar = document.createElement('div');
-      tapisPapar.className = 'tapis jarak-atas';
-      [[false, 'Sukatan'], [true, 'Ujian Hafazan']].forEach(function (x) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = x[1];
-        b.className = paparUjian === x[0] ? 'aktif' : '';
-        b.addEventListener('click', function () {
-          paparUjian = x[0];
-          CT.app.segarSemula();
-        });
-        tapisPapar.appendChild(b);
-      });
-      skrin.appendChild(tapisPapar);
-
-      if (paparUjian) { senaraiUjian(skrin); return; }
+      senaraiUjian(skrin);
+      return;
     }
 
     /* Data */

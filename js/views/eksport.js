@@ -140,12 +140,14 @@ CT.eksport = (function () {
     perinci.style.marginTop = '2px';
     perinci.innerHTML =
       '<b>' + p.murid + '</b> murid &middot; <b>' + p.adaData +
-      '</b> ada rekod bacaan dalam tempoh ini<br>' +
+      '</b> ada rekod dalam tempoh ini<br>' +
       (p.minggu.length
         ? 'Lajur yang akan dikemas kini: <b>' +
           p.minggu.map(function (n) { return 'M' + n; }).join(', ') + '</b>' +
-          ' (' + p.jumlahSel + ' sel)'
-        : 'Tiada rekod bacaan dalam tempoh ini — tiada lajur M akan disentuh.');
+          ' (' + p.jumlahSel + ' sel)<br>' +
+          'Diploma menghantar julat muka surat minggu itu (contoh <b>3-10</b>); ' +
+          'Ijazah menghantar markah Ujian Hafazan minggu itu.'
+        : 'Tiada rekod dalam tempoh ini — tiada lajur M akan disentuh.');
     kotak.appendChild(perinci);
 
     if (p.tiadaMatrik || p.tiadaHalaqah) {

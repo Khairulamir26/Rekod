@@ -206,7 +206,7 @@ Sebab pendekatan ini dipilih:
 | `NO MATRIK` | `matrik` — kunci padanan baris, dibandingkan tanpa ruang/sengkang |
 | `NAMA`, `DIP/DEG`, `NO TELEFON`, `HIFZQ` | profil murid, **hanya diisi bila sel kosong** |
 | `CATATAN` | nota e-Dawam terbaharu dalam tempoh itu (nota sulit dikecualikan) |
-| `M1`..`M14` | halaman tertinggi yang dicapai dalam minggu semester itu |
+| `M1`..`M14` | **Diploma:** julat bacaan minggu itu, contoh `3-10` (muka surat paling awal dimulakan hingga paling jauh dihabiskan; satu muka surat ditulis sebagai satu nombor). **Ijazah:** markah Ujian Hafazan minggu itu |
 
 Minggu 1 bermula pada hari pertama semester (`CT.sukatan.tarikhMula()`),
 bukan minggu kalendar. Minggu di luar M1–M14 dilangkau.
@@ -253,9 +253,23 @@ mengikut "Borang Ujian Hafazan I'adah Hifz Al-Quran":
   tangan dan tidak digunakan dalam pengiraan markah.
 - Juz dalam sukatan I'adah pelajar ditanda "· sukatan" dalam pemilih juzuk.
 
-**Di mana:** tab Sukatan → tapisan **Ijazah** → paparan **Ujian Hafazan**.
+**Di mana:**
+
+- Tab **Sukatan** → tapisan **Ijazah**. Tapisan ini menunjukkan Ujian Hafazan
+  sahaja — carta baki sukatan tidak dipaparkan untuk Ijazah kerana ia bukan
+  ukuran sebenar bagi program itu.
+- Tab **Rekod** → kad pelajar Ijazah mempunyai butang **Ujian Hafazan**, dan
+  borang **Kemas Kini** mempunyai kad Ujian Hafazan di atas sekali dengan
+  butang *Simpan & buka Ujian Hafazan* (rekod disimpan dahulu, kerana lapisan
+  hanya satu).
+
 Tekan nama pelajar untuk membuka borang 14 minggunya. Satu minggu terbuka pada
 satu masa.
+
+**Muka surat hafazan bagi Ijazah** kekal boleh direkod, tetapi ia catatan
+sampingan sahaja. Dalam borang Kemas Kini, medannya tersembunyi di sebalik
+butang *Rekod muka surat (pilihan)*. Markah sebenar datang daripada ujian
+mingguan.
 
 **Simpanan:** kunci `ujian`, berbentuk
 `{ muridId: { "1": { tarikh, juzuk, s1:{surah,ayat,markah}, s2:{...} } } }`.
@@ -291,7 +305,57 @@ Tarikh lalai semester berada dalam `js/semester.js` (`LALAI_MULA`,
 `LALAI_AKHIR`) dan `js/sukatan.js` (`TARIKH_MULA_LALAI`, `TARIKH_AKHIR_LALAI`).
 Nilai lalai hanya digunakan pada peranti yang belum pernah menetapkan tarikh.
 
-## 11. Bahagian yang masih menggunakan data prototaip
+## 11. Amaran bar ketidakhadiran dan surat PDF
+
+Peraturan program: pelajar yang tidak hadir **tanpa makluman** melebihi had
+layak dikenakan tindakan penghalangan (bar). Had berada dalam `js/bar.js`:
+
+| Program | Had |
+|---|---|
+| Diploma | 4 kali |
+| Ijazah | 3 kali |
+
+**Apa yang dikira.** Hanya ketidakhadiran yang guru tanda **"Tidak dimaklum"**.
+Ketidakhadiran yang sebabnya belum ditanda langsung TIDAK dikira — medan yang
+belum diisi bukan bukti bahawa murid tidak memaklumkan. Bilangan yang belum
+ditanda itu ditunjukkan berasingan dalam kad amaran supaya guru boleh
+menyemaknya dahulu.
+
+**Di mana.** Tab **Murid**: lencana merah *"Layak dibar · N"* muncul pada kad
+murid hanya apabila had sudah dilepasi, dan kad **Amaran ketidakhadiran**
+muncul dalam profilnya dengan senarai tarikh dan butang
+**Muat turun surat amaran (PDF)**. Di bawah had, kedua-duanya tidak wujud.
+
+**Surat.** Satu format untuk semua pelajar; hanya nama penuh, nombor matrik,
+tahap Hifz/I'adah, halaqah dan senarai tarikh yang berubah. Surat rasmi satu
+muka surat, dengan ruang tandatangan guru halaqah.
+
+**PDF.** `js/pdf.js` menulis fail PDF 1.4 terus, tanpa pustaka luar, supaya
+penjanaan surat berfungsi sepenuhnya di luar talian. Ia menggunakan fon asas
+Helvetica dan Helvetica-Bold yang wajib ada pada setiap pembaca PDF, jadi tiada
+fon dibenamkan dan failnya kecil. Lebar setiap huruf diambil daripada jadual
+metrik Helvetica rasmi, jadi pembalutan baris dan penengahan teks tepat.
+Penjajaran dua lajur (contoh `Nama pelajar : Ali`) menggunakan jenis blok
+`{ label, nilai }` yang melukis label dan nilai pada kedudukan x tetap — ruang
+berganda tidak boleh digunakan kerana pembalut baris memisahkan teks pada
+ruang putih. Hadnya: teks sahaja, huruf Latin sahaja, tiada gambar.
+
+## 12. Reset kehadiran semester
+
+Selain **Mula Semester Baharu** (seksyen 10) yang membuang beberapa jenis data
+sekali gus, ada satu reset yang lebih sempit: tab **Kehadiran** →
+*Jumlah tidak hadir sepanjang semester* → di bawah sekali,
+**Reset kehadiran semester**.
+
+Ia membuang `kehadiran` dan `hadirButiran` sahaja; rekod bacaan, markah ujian,
+nota dan senarai murid tidak disentuh. Ia diletakkan di situ kerana di sinilah
+guru melihat bahawa angka semester lepas masih tercampur. Rupanya sengaja
+kabur (`.reset-kabur`, opacity 0.62) — ia bukan tindakan harian, dan butang
+yang terang di hujung senarai menjemput tekanan yang tidak disengajakan.
+Seperti reset yang lain, titik undur disimpan dahulu; jika ia gagal ditulis,
+tiada apa yang dibuang.
+
+## 13. Bahagian yang masih menggunakan data prototaip
 
 - **Pasukan / jabatan** — senarai guru, peranan dan tahap akses disimpan pada
   peranti ini sahaja. "Guru aktif" menggantikan log masuk sebenar.
@@ -308,7 +372,7 @@ Nilai lalai hanya digunakan pada peranti yang belum pernah menetapkan tarikh.
 - **Murid contoh** — butang "Muat 5 murid contoh" hanya muncul apabila senarai
   murid kosong.
 
-## 12. Langkah ke arah aplikasi sebenar (akaun + pangkalan data awan)
+## 14. Langkah ke arah aplikasi sebenar (akaun + pangkalan data awan)
 
 1. **Log masuk guru** — sambungkan pembekal identiti universiti (SSO/Google
    Workspace) atau e-mel + kata laluan. Ganti pemilih "Guru aktif" dalam tab
@@ -332,7 +396,7 @@ Nilai lalai hanya digunakan pada peranti yang belum pernah menetapkan tarikh.
 7. **Perlindungan data murid** — HTTPS wajib, penyulitan semasa rehat, dasar
    simpanan data, dan kebenaran penjaga selaras PDPA Malaysia.
 
-## 13. Nota penyelenggaraan
+## 15. Nota penyelenggaraan
 
 - Setiap kali fail aplikasi diubah, naikkan `VERSI` dalam `sw.js`
   (contoh: `classtrack-v1.0.0` → `classtrack-v1.0.1`) supaya cache lama

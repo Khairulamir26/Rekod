@@ -875,6 +875,22 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .uj-jumlah b { color: var(--hijau-gelap); font-size: 1.1rem; }
 
+/* Tindakan jarang di hujung senarai: sengaja kabur supaya ia tidak menarik
+   tekanan yang tidak disengajakan, tetapi masih boleh dibaca dan ditekan. */
+.reset-kabur {
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--garis);
+  opacity: .62;
+}
+.reset-kabur:hover, .reset-kabur:focus-within { opacity: 1; }
+.reset-kabur .kecil { margin-bottom: 8px; }
+.butang-kabur {
+  color: var(--teks-lembut);
+  border-color: var(--garis);
+  font-weight: 600;
+}
+
 .jadual-kotak { overflow-x: auto; }
 table.jadual { width: 100%; border-collapse: collapse; font-size: .82rem; }
 table.jadual th, table.jadual td { padding: 8px 6px; border-bottom: 1px solid var(--garis); text-align: left; }
@@ -2675,7 +2691,11 @@ window.CT = window.CT || {};
     var tarikh = senaraiTarikh || tarikhDiambil();
     var hasil = {
       kelas: 0, hadir: 0, tidak: 0, belum: 0,
-      dimaklum: 0, tidakDimaklum: 0, tarikhTidak: []
+      dimaklum: 0, tidakDimaklum: 0, tarikhTidak: [],
+      /* Tarikh yang ditanda "tidak dimaklum" sahaja. Surat amaran dibina
+         daripada senarai ini, bukan daripada tarikhTidak, supaya ketidakhadiran
+         yang sebabnya belum ditanda tidak pernah dikira sebagai salah murid. */
+      tarikhTidakDimaklum: []
     };
 
     tarikh.forEach(function (t) {
@@ -2690,7 +2710,10 @@ window.CT = window.CT || {};
       hasil.tarikhTidak.push(t);
       var b = CT.store.butiranMurid(t, murid.id) || {};
       if (b.maklum === 'dimaklum') { hasil.dimaklum++; }
-      else if (b.maklum === 'tidak-dimaklum') { hasil.tidakDimaklum++; }
+      else if (b.maklum === 'tidak-dimaklum') {
+        hasil.tidakDimaklum++;
+        hasil.tarikhTidakDimaklum.push(t);
+      }
     });
 
     hasil.peratus = hasil.kelas ? Math.round((hasil.hadir / hasil.kelas) * 100) : 0;
@@ -2716,6 +2739,466 @@ window.CT = window.CT || {};
     tarikhDiambil: tarikhDiambil,
     untukMurid: untukMurid,
     semuaMurid: semuaMurid
+  };
+})();
+
+</script>
+
+<script>
+/* js/pdf.js */
+/* e-Dawam — penjana PDF ringkas.
+
+   e-Dawam mesti berfungsi di luar talian, jadi tiada pustaka PDF daripada CDN
+   yang boleh digunakan. Modul ini menulis fail PDF 1.4 terus: satu jenis fail
+   yang hanya memerlukan teks, kedudukan, dan salah satu daripada dua fon asas
+   (Helvetica dan Helvetica-Bold) yang wajib ada pada setiap pembaca PDF. Tiada
+   fon dibenamkan, jadi failnya kecil dan sentiasa boleh dibuka.
+
+   Lebar setiap huruf diambil daripada jadual metrik Helvetica rasmi, supaya
+   pembalutan baris dan penengahan teks betul dan bukan anggaran.
+
+   Hadnya: teks sahaja, huruf Latin sahaja (cukup untuk surat rasmi Bahasa
+   Melayu), tiada gambar dan tiada jadual. */
+
+window.CT = window.CT || {};
+
+(function () {
+  'use strict';
+
+  /* A4 dalam unit PDF (1/72 inci). */
+  var LEBAR = 595.28;
+  var TINGGI = 841.89;
+  var JIDAR = 56;                     // lebih kurang 2 cm
+
+  /* Lebar huruf ASCII 32-126, per 1000 unit fon. */
+  var LEBAR_BIASA = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+    1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+    667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+    333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+    556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584
+  ];
+  var LEBAR_TEBAL = [
+    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
+    975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
+    667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
+    333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
+    611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584
+  ];
+
+  function lebarHuruf(kod, tebal) {
+    var jadual = tebal ? LEBAR_TEBAL : LEBAR_BIASA;
+    if (kod >= 32 && kod <= 126) { return jadual[kod - 32]; }
+    return jadual[0];                 // huruf luar julat dilukis sebagai ruang
+  }
+
+  function lebarTeks(teks, saiz, tebal) {
+    var jumlah = 0;
+    for (var i = 0; i < teks.length; i++) {
+      jumlah += lebarHuruf(teks.charCodeAt(i), tebal);
+    }
+    return (jumlah / 1000) * saiz;
+  }
+
+  /* ---------- Pembalutan baris ---------- */
+
+  function balut(teks, saiz, tebal, lebarMuat) {
+    var perenggan = String(teks === null || teks === undefined ? '' : teks).split('\n');
+    var keluar = [];
+
+    perenggan.forEach(function (satu) {
+      var kata = satu.split(/\s+/).filter(function (k) { return k.length; });
+      if (!kata.length) { keluar.push(''); return; }
+
+      var baris = '';
+      kata.forEach(function (k) {
+        var cuba = baris ? baris + ' ' + k : k;
+        if (baris && lebarTeks(cuba, saiz, tebal) > lebarMuat) {
+          keluar.push(baris);
+          baris = k;
+        } else {
+          baris = cuba;
+        }
+      });
+      if (baris) { keluar.push(baris); }
+    });
+
+    return keluar;
+  }
+
+  /* ---------- Rentetan PDF ---------- */
+
+  /* Hanya WinAnsi (0-255) boleh ditulis. Huruf di luar julat itu ditukar
+     kepada '?' supaya fail tetap sah dan bukan rosak separuh jalan. */
+  function rentetan(teks) {
+    var keluar = '';
+    for (var i = 0; i < teks.length; i++) {
+      var kod = teks.charCodeAt(i);
+      if (kod > 255) { keluar += '?'; continue; }
+      var c = teks.charAt(i);
+      if (c === '\\' || c === '(' || c === ')') { keluar += '\\' + c; }
+      else if (kod < 32 || kod > 126) {
+        keluar += '\\' + ('00' + kod.toString(8)).slice(-3);
+      } else { keluar += c; }
+    }
+    return keluar;
+  }
+
+  /* ---------- Susun atur ---------- */
+
+  /* blok: senarai arahan.
+       { teks, saiz, tebal, tengah, kiri }   satu perenggan
+       { label, nilai, lajur }               baris dua lajur, contoh "Nama : Ali"
+       { ruang }                             ruang menegak dalam unit PDF
+       { garis }                             garis mendatar penuh lebar
+
+     Baris dua lajur mempunyai jenisnya sendiri kerana penjajaran tidak boleh
+     dibuat dengan ruang: pembalut baris di bawah memisahkan teks pada ruang
+     putih, jadi ruang berganda akan hilang. */
+  function susun(blok) {
+    var lebarMuat = LEBAR - JIDAR * 2;
+    var halaman = [];
+    var semasa = [];
+    var y = TINGGI - JIDAR;
+
+    function halamanBaharu() {
+      halaman.push(semasa);
+      semasa = [];
+      y = TINGGI - JIDAR;
+    }
+
+    function ruangCukup(perlu) {
+      if (y - perlu < JIDAR) { halamanBaharu(); }
+    }
+
+    blok.forEach(function (b) {
+      if (b.ruang) {
+        y -= b.ruang;
+        if (y < JIDAR) { halamanBaharu(); }
+        return;
+      }
+
+      if (b.garis) {
+        ruangCukup(10);
+        semasa.push({ jenis: 'garis', y: y - 4 });
+        y -= 10;
+        return;
+      }
+
+      if (b.label !== undefined) {
+        var saizM = b.saiz || 11;
+        var tinggiM = saizM * 1.45;
+        var lajur = b.lajur || 108;
+        var barisNilai = balut(b.nilai, saizM, false, lebarMuat - lajur);
+
+        barisNilai.forEach(function (t, i) {
+          ruangCukup(tinggiM);
+          if (i === 0) {
+            semasa.push({ jenis: 'teks', teks: b.label, x: JIDAR, y: y - saizM, saiz: saizM });
+            semasa.push({ jenis: 'teks', teks: ':', x: JIDAR + lajur - 10, y: y - saizM, saiz: saizM });
+          }
+          semasa.push({ jenis: 'teks', teks: t, x: JIDAR + lajur, y: y - saizM, saiz: saizM });
+          y -= tinggiM;
+        });
+        if (!barisNilai.length) { y -= tinggiM; }
+        return;
+      }
+
+      var saiz = b.saiz || 11;
+      var tinggiBaris = b.tinggiBaris || saiz * 1.45;
+      var kiri = JIDAR + (b.kiri || 0);
+      var muat = lebarMuat - (b.kiri || 0);
+      var baris = balut(b.teks, saiz, b.tebal, muat);
+
+      baris.forEach(function (t) {
+        ruangCukup(tinggiBaris);
+        var x = kiri;
+        if (b.tengah) { x = (LEBAR - lebarTeks(t, saiz, b.tebal)) / 2; }
+        semasa.push({ jenis: 'teks', teks: t, x: x, y: y - saiz, saiz: saiz, tebal: b.tebal });
+        y -= tinggiBaris;
+      });
+    });
+
+    halaman.push(semasa);
+    return halaman.filter(function (h, i) { return h.length || i === 0; });
+  }
+
+  /* ---------- Penulis fail ---------- */
+
+  function aliran(unsur) {
+    var keluar = [];
+    unsur.forEach(function (x) {
+      if (x.jenis === 'garis') {
+        keluar.push('0.6 w ' + JIDAR + ' ' + x.y.toFixed(2) + ' m ' +
+          (LEBAR - JIDAR) + ' ' + x.y.toFixed(2) + ' l S');
+        return;
+      }
+      keluar.push('BT /' + (x.tebal ? 'F2' : 'F1') + ' ' + x.saiz + ' Tf ' +
+        x.x.toFixed(2) + ' ' + x.y.toFixed(2) + ' Td (' + rentetan(x.teks) + ') Tj ET');
+    });
+    return keluar.join('\n');
+  }
+
+  function jana(blok, meta) {
+    meta = meta || {};
+    var halaman = susun(blok);
+
+    var objek = [];                   // objek[i] ialah objek nombor i+1
+    function tambah(isi) { objek.push(isi); return objek.length; }
+
+    /* Nombor objek dikira dahulu supaya rujukan silang tepat. */
+    var nKatalog = 1;
+    var nPages = 2;
+    var nFon1 = 3;
+    var nFon2 = 4;
+    var nPertama = 5;                 // setiap halaman: objek halaman + aliran
+
+    var kanak = [];
+    for (var i = 0; i < halaman.length; i++) { kanak.push((nPertama + i * 2) + ' 0 R'); }
+
+    tambah('<< /Type /Catalog /Pages ' + nPages + ' 0 R >>');
+    tambah('<< /Type /Pages /Kids [' + kanak.join(' ') + '] /Count ' + halaman.length + ' >>');
+    tambah('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    tambah('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+
+    halaman.forEach(function (unsur, idx) {
+      var nAliran = nPertama + idx * 2 + 1;
+      tambah('<< /Type /Page /Parent ' + nPages + ' 0 R ' +
+        '/MediaBox [0 0 ' + LEBAR + ' ' + TINGGI + '] ' +
+        '/Resources << /Font << /F1 ' + nFon1 + ' 0 R /F2 ' + nFon2 + ' 0 R >> >> ' +
+        '/Contents ' + nAliran + ' 0 R >>');
+      var isi = aliran(unsur);
+      tambah('<< /Length ' + isi.length + ' >>\nstream\n' + isi + '\nendstream');
+    });
+
+    var kepala = '%PDF-1.4\n%âãÏÓ\n';
+    var badan = '';
+    var ofset = [];
+    objek.forEach(function (isi, i) {
+      ofset.push(kepala.length + badan.length);
+      badan += (i + 1) + ' 0 obj\n' + isi + '\nendobj\n';
+    });
+
+    var mulaXref = kepala.length + badan.length;
+    var xref = 'xref\n0 ' + (objek.length + 1) + '\n0000000000 65535 f \n';
+    ofset.forEach(function (o) {
+      xref += ('0000000000' + o).slice(-10) + ' 00000 n \n';
+    });
+
+    var info = '<< /Size ' + (objek.length + 1) + ' /Root ' + nKatalog + ' 0 R >>';
+    var ekor = 'trailer\n' + info + '\nstartxref\n' + mulaXref + '\n%%EOF\n';
+
+    var teksPenuh = kepala + badan + xref + ekor;
+
+    /* Ditulis sebagai bait mentah: setiap aksara ialah satu bait, kerana
+       seluruh fail hanya mengandungi aksara 0-255. */
+    var bait = new Uint8Array(teksPenuh.length);
+    for (var j = 0; j < teksPenuh.length; j++) {
+      bait[j] = teksPenuh.charCodeAt(j) & 0xff;
+    }
+    return new Blob([bait], { type: 'application/pdf' });
+  }
+
+  function muatTurun(namaFail, blok, meta) {
+    var blob = jana(blok, meta);
+    var url = URL.createObjectURL(blob);
+    var pautan = document.createElement('a');
+    pautan.href = url;
+    pautan.download = namaFail;
+    pautan.style.display = 'none';
+    document.body.appendChild(pautan);
+    pautan.click();
+    setTimeout(function () {
+      pautan.remove();
+      URL.revokeObjectURL(url);
+    }, 4000);
+    return blob;
+  }
+
+  CT.pdf = {
+    LEBAR: LEBAR,
+    TINGGI: TINGGI,
+    JIDAR: JIDAR,
+    lebarTeks: lebarTeks,
+    balut: balut,
+    susun: susun,
+    jana: jana,
+    muatTurun: muatTurun
+  };
+})();
+
+</script>
+
+<script>
+/* js/bar.js */
+/* e-Dawam — amaran bar ketidakhadiran dan surat rasminya.
+
+   Peraturan program: pelajar yang tidak hadir TANPA MAKLUMAN melebihi had
+   layak dikenakan tindakan penghalangan (bar) — Diploma 4 kali, Ijazah 3 kali.
+
+   Hanya ketidakhadiran yang guru tanda "Tidak dimaklum" dikira. Ketidakhadiran
+   yang sebabnya belum ditanda langsung TIDAK dikira, kerana medan yang belum
+   diisi bukan bukti bahawa murid tidak memaklumkan. Bilangan yang belum
+   ditanda itu ditunjukkan berasingan supaya guru tahu ada baki untuk disemak
+   sebelum surat dikeluarkan. */
+
+window.CT = window.CT || {};
+
+(function () {
+  'use strict';
+
+  var u = CT.util;
+
+  var HAD = { diploma: 4, ijazah: 3 };
+
+  function had(murid) {
+    return HAD[CT.jadual.programMurid(murid)] || HAD.diploma;
+  }
+
+  /* Keadaan seorang murid: berapa kali tidak hadir tanpa makluman, tarikhnya,
+     had programnya, dan sama ada dia sudah melepasi had itu. */
+  function keadaan(murid, senaraiTarikh) {
+    var r = CT.ringkasan.untukMurid(murid, senaraiTarikh);
+    var hadMurid = had(murid);
+    return {
+      murid: murid,
+      bil: r.tidakDimaklum,
+      tarikh: r.tarikhTidakDimaklum.slice(),
+      dimaklum: r.dimaklum,
+      belumDitanda: r.tidak - r.dimaklum - r.tidakDimaklum,
+      had: hadMurid,
+      layak: r.tidakDimaklum >= hadMurid,
+      baki: Math.max(0, hadMurid - r.tidakDimaklum)
+    };
+  }
+
+  function senaraiLayak() {
+    var tarikh = CT.ringkasan.tarikhDiambil();
+    return CT.store.senaraiMurid()
+      .map(function (m) { return keadaan(m, tarikh); })
+      .filter(function (k) { return k.layak; })
+      .sort(function (a, b) {
+        if (b.bil !== a.bil) { return b.bil - a.bil; }
+        return String(a.murid.nama || '').localeCompare(String(b.murid.nama || ''), 'ms');
+      });
+  }
+
+  /* ---------- Surat ---------- */
+
+  function namaProgram(murid) {
+    return CT.sukatan.program(CT.jadual.programMurid(murid)).nama;
+  }
+
+  function tahap(murid) {
+    return CT.sukatan.namaTahap(CT.jadual.programMurid(murid), murid.hifz || '-');
+  }
+
+  function namaFail(murid) {
+    var nama = String(murid.nama || 'pelajar').toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    return 'surat-amaran-' + (murid.matrik ? murid.matrik + '-' : '') + nama + '-' +
+      u.hariIni() + '.pdf';
+  }
+
+  /* Satu format untuk semua pelajar. Hanya nama, matrik, tahap dan senarai
+     tarikh berubah — itulah sebabnya surat ini boleh dijana, bukan ditaip. */
+  function blokSurat(murid, k) {
+    var mula = CT.sukatan.tarikhMula();
+    var akhir = CT.sukatan.tarikhAkhir();
+    var blok = [];
+
+    blok.push({ teks: 'UNIVERSITI ISLAM SELANGOR', saiz: 14, tebal: true, tengah: true });
+    blok.push({ teks: 'PROGRAM TAHFIZ AL-QURAN', saiz: 10.5, tengah: true });
+    blok.push({ ruang: 6 });
+    blok.push({ garis: true });
+    blok.push({ ruang: 10 });
+
+    blok.push({ teks: 'Tarikh: ' + u.tarikhRingkas(u.hariIni()), saiz: 10.5 });
+    blok.push({ ruang: 16 });
+
+    blok.push({
+      teks: 'NOTIS AMARAN KETIDAKHADIRAN KELAS TANPA MAKLUMAN',
+      saiz: 12, tebal: true, tengah: true
+    });
+    blok.push({ ruang: 18 });
+
+    [
+      ['Nama pelajar', murid.nama || '-'],
+      ['No. matrik', murid.matrik || '-'],
+      ['Program', namaProgram(murid)],
+      ['Tahap', tahap(murid)],
+      ['Halaqah', murid.halaqah || '-']
+    ].forEach(function (baris) {
+      blok.push({ label: baris[0], nilai: baris[1], saiz: 11 });
+    });
+
+    blok.push({ ruang: 16 });
+    blok.push({ teks: 'Dengan hormatnya perkara di atas dirujuk.', saiz: 11 });
+    blok.push({ ruang: 12 });
+
+    blok.push({
+      saiz: 11,
+      teks: '2.  Adalah dimaklumkan bahawa pelajar di atas telah tidak hadir ke kelas ' +
+        'tahfiz sebanyak ' + k.bil + ' kali tanpa sebarang makluman sepanjang semester ' +
+        u.tarikhRingkas(mula) + ' hingga ' + u.tarikhRingkas(akhir) +
+        ', iaitu pada tarikh berikut:'
+    });
+    blok.push({ ruang: 10 });
+
+    k.tarikh.forEach(function (t, i) {
+      blok.push({ teks: (i + 1) + '. ' + u.tarikhPenuh(t), saiz: 11, kiri: 28 });
+    });
+
+    blok.push({ ruang: 14 });
+    blok.push({
+      saiz: 11,
+      teks: '3.  Mengikut peraturan program, pelajar ' + namaProgram(murid) +
+        ' yang tidak hadir tanpa makluman sebanyak ' + k.had + ' kali atau lebih ' +
+        'layak dikenakan tindakan penghalangan (bar) daripada meneruskan kelas ' +
+        'dan penilaian bagi semester ini.'
+    });
+    blok.push({ ruang: 12 });
+    blok.push({
+      saiz: 11,
+      teks: '4.  Pelajar dikehendaki tampil memberikan penjelasan kepada guru ' +
+        'halaqah dalam tempoh tujuh (7) hari dari tarikh notis ini.'
+    });
+
+    blok.push({ ruang: 18 });
+    blok.push({ teks: 'Sekian, terima kasih.', saiz: 11 });
+    blok.push({ ruang: 48 });
+
+    blok.push({ teks: '.............................................', saiz: 11 });
+    blok.push({ teks: 'Guru Halaqah', saiz: 11 });
+    blok.push({ teks: 'Program Tahfiz Al-Quran', saiz: 10.5 });
+    blok.push({ teks: 'Universiti Islam Selangor', saiz: 10.5 });
+
+    blok.push({ ruang: 24 });
+    blok.push({
+      saiz: 8.5,
+      teks: 'Dijana oleh e-Dawam pada ' + u.tarikhRingkas(u.hariIni()) + ', ' +
+        u.masaSekarang() + '. Rekod kehadiran disimpan dalam aplikasi e-Dawam.'
+    });
+
+    return blok;
+  }
+
+  function muatTurun(murid, k) {
+    var keadaanMurid = k || keadaan(murid);
+    CT.pdf.muatTurun(namaFail(murid), blokSurat(murid, keadaanMurid));
+    return keadaanMurid;
+  }
+
+  CT.bar = {
+    HAD: HAD,
+    had: had,
+    keadaan: keadaan,
+    senaraiLayak: senaraiLayak,
+    blokSurat: blokSurat,
+    namaFail: namaFail,
+    muatTurun: muatTurun
   };
 })();
 
@@ -3489,24 +3972,77 @@ window.CT = window.CT || {};
     return CT.jadual.programMurid(m) === 'ijazah' ? 'DEG' : 'DIP';
   }
 
-  /* Muka surat terkini bagi setiap minggu dalam julat: halaman tertinggi yang
-     dicapai murid dalam minggu itu. Minggu tanpa rekod sengaja ditinggalkan —
-     skrip helaian hanya menulis sel yang ada nilainya, jadi apa yang guru taip
-     sendiri dalam helaian tidak akan dikosongkan. */
-  function mingguMurid(muridId, dari, hingga, mula) {
+  /* Nilai lajur M bagi pelajar Diploma: julat bacaan minggu itu, daripada muka
+     surat paling awal yang dimulakan hingga muka surat paling jauh yang
+     dihabiskan. Contoh: mula muka 3 pada Isnin dan habis muka 10 pada Jumaat
+     menghasilkan "3-10". Satu muka surat sahaja ditulis sebagai satu nombor.
+
+     Minggu tanpa rekod sengaja ditinggalkan — skrip helaian hanya menulis sel
+     yang ada nilainya, jadi apa yang guru taip sendiri dalam helaian tidak
+     akan dikosongkan. */
+  function mingguBacaan(muridId, dari, hingga, mula) {
     var rekod = CT.store.baca('rekod', {}) || {};
-    var hasil = {};
+    var julat = {};
+
     Object.keys(rekod).forEach(function (t) {
       if (t < dari || t > hingga) { return; }
       var r = (rekod[t] || {})[muridId];
       if (!r) { return; }
-      var halaman = +r.mukaHabis || +r.mukaMula || 0;
-      if (!halaman) { return; }
+
+      var a = +r.mukaMula || 0;
+      var b = +r.mukaHabis || 0;
+      if (!a && !b) { return; }
+      if (!a) { a = b; }
+      if (!b) { b = a; }
+      if (a > b) { var tukar = a; a = b; b = tukar; }
+
       var n = mingguUntuk(t, mula);
       if (!n) { return; }
-      if (!hasil[n] || halaman > hasil[n]) { hasil[n] = halaman; }
+
+      if (!julat[n]) { julat[n] = { mula: a, habis: b }; }
+      else {
+        if (a < julat[n].mula) { julat[n].mula = a; }
+        if (b > julat[n].habis) { julat[n].habis = b; }
+      }
+    });
+
+    var hasil = {};
+    Object.keys(julat).forEach(function (n) {
+      var j = julat[n];
+      hasil[n] = j.mula === j.habis ? j.mula : (j.mula + '-' + j.habis);
     });
     return hasil;
+  }
+
+  /* Nilai lajur M bagi pelajar Ijazah: markah Ujian Hafazan minggu itu.
+     Nombor minggu datang terus daripada borang ujian (M1..M14), bukan
+     daripada tarikh — itulah maksud lajur itu bagi mereka. Minggu yang tiada
+     tarikh dikira berada pada minggu semesternya sendiri supaya penapis
+     tarikh tetap boleh menilainya. */
+  function mingguUjian(muridId, dari, hingga) {
+    var rekod = CT.ujian.untukMurid(muridId);
+    var hasil = {};
+
+    Object.keys(rekod).forEach(function (kunci) {
+      var n = parseInt(kunci, 10);
+      if (!(n >= 1 && n <= MINGGU_MAKS)) { return; }
+
+      var markah = CT.ujian.markahMinggu(rekod[kunci]);
+      if (markah === null) { return; }
+
+      var tarikh = rekod[kunci].tarikh || CT.ujian.tarikhCadangan(n);
+      if (tarikh < dari || tarikh > hingga) { return; }
+
+      hasil[n] = markah;
+    });
+
+    return hasil;
+  }
+
+  function mingguMurid(murid, dari, hingga, mula) {
+    return CT.jadual.programMurid(murid) === 'ijazah'
+      ? mingguUjian(murid.id, dari, hingga)
+      : mingguBacaan(murid.id, dari, hingga, mula);
   }
 
   /* Catatan hanya dihantar jika e-Dawam benar-benar mempunyai nota dalam julat
@@ -3535,7 +4071,11 @@ window.CT = window.CT || {};
         telefon: String(m.telefon || '').trim(),
         hifzq: CT.sukatan.namaTahap(CT.jadual.programMurid(m), m.hifz || ''),
         catatan: catatanMurid(m.id, t.dari, t.hingga),
-        minggu: mingguMurid(m.id, t.dari, t.hingga, mula)
+        /* Diploma menghantar julat muka surat, Ijazah menghantar markah ujian.
+           Lajur helaian sama; yang berbeza hanya apa yang bermakna bagi
+           program itu. */
+        jenisMinggu: CT.jadual.programMurid(m) === 'ijazah' ? 'markah' : 'bacaan',
+        minggu: mingguMurid(m, t.dari, t.hingga, mula)
       };
     });
 
@@ -3748,6 +4288,8 @@ window.CT = window.CT || {};
 
     mingguUntuk: mingguUntuk,
     mingguKalendar: mingguKalendar,
+    mingguBacaan: mingguBacaan,
+    mingguUjian: mingguUjian,
     tempoh: tempoh,
     bina: bina,
     pratonton: pratonton,
@@ -4313,12 +4855,14 @@ CT.eksport = (function () {
     perinci.style.marginTop = '2px';
     perinci.innerHTML =
       '<b>' + p.murid + '</b> murid &middot; <b>' + p.adaData +
-      '</b> ada rekod bacaan dalam tempoh ini<br>' +
+      '</b> ada rekod dalam tempoh ini<br>' +
       (p.minggu.length
         ? 'Lajur yang akan dikemas kini: <b>' +
           p.minggu.map(function (n) { return 'M' + n; }).join(', ') + '</b>' +
-          ' (' + p.jumlahSel + ' sel)'
-        : 'Tiada rekod bacaan dalam tempoh ini — tiada lajur M akan disentuh.');
+          ' (' + p.jumlahSel + ' sel)<br>' +
+          'Diploma menghantar julat muka surat minggu itu (contoh <b>3-10</b>); ' +
+          'Ijazah menghantar markah Ujian Hafazan minggu itu.'
+        : 'Tiada rekod dalam tempoh ini — tiada lajur M akan disentuh.');
     kotak.appendChild(perinci);
 
     if (p.tiadaMatrik || p.tiadaHalaqah) {
@@ -5647,6 +6191,9 @@ CT.views.murid = (function () {
 
   var u = CT.util;
   var carian = '';
+  /* Keadaan amaran bar dikira sekali bagi setiap lukisan senarai, bukan
+     sekali bagi setiap kad: ia membaca semua tarikh kehadiran semester. */
+  var petaBar = {};
 
   /* Susunan kumpulan pada senarai: Diploma dahulu sehingga habis, kemudian
      Ijazah. Murid tanpa program dikira sebagai Diploma, sama seperti tab
@@ -5689,6 +6236,15 @@ CT.views.murid = (function () {
       u.selamat(CT.jadual.namaHari(CT.jadual.hariIjazah(m))) + '</span>';
   }
 
+  /* Lencana kecil yang hanya muncul apabila murid sudah melepasi had
+     ketidakhadiran tanpa makluman. Ia tiada pada kad murid yang lain, jadi
+     senarai kekal senyap sehingga ada sebab. */
+  function lencanaBar(m) {
+    var k = petaBar[m.id];
+    if (!k || !k.layak) { return ''; }
+    return '<span class="lencana lencana-merah">Layak dibar &middot; ' + k.bil + '</span>';
+  }
+
   function kadMurid(m) {
     var butang = document.createElement('button');
     butang.type = 'button';
@@ -5703,6 +6259,7 @@ CT.views.murid = (function () {
       '<span class="lencana lencana-biru">' +
       u.selamat(CT.sukatan.namaTahap(m.program, m.hifz || '-')) + '</span>' +
       lencanaHari(m) +
+      lencanaBar(m) +
       '</span>';
     butang.addEventListener('click', function () { bukaProfil(m.id); });
     return butang;
@@ -5868,6 +6425,9 @@ CT.views.murid = (function () {
       '<button class="butang butang-bahaya butang-penuh jarak-atas" type="button" data-padam>' +
       'Padam murid</button>';
 
+    var kadBar = kadAmaranBar(m);
+    if (kadBar) { kotak.insertBefore(kadBar, kotak.querySelector('.baris-lipat')); }
+
     kotak.querySelector('[data-sunting]').addEventListener('click', function () {
       bukaBorang(m);
     });
@@ -5887,6 +6447,44 @@ CT.views.murid = (function () {
     });
 
     CT.ui.bukaLapisan('Profil Murid', kotak);
+  }
+
+  /* ---------- Amaran bar ketidakhadiran ---------- */
+
+  /* Hanya dipaparkan apabila had sudah dilepasi. Di bawah had, kad ini tidak
+     wujud langsung — guru tidak perlu melihat kiraan yang belum bermakna. */
+  function kadAmaranBar(m) {
+    var k = CT.bar.keadaan(m);
+    if (!k.layak) { return null; }
+
+    var kad = document.createElement('div');
+    kad.className = 'kad jarak-atas';
+    kad.innerHTML =
+      '<p class="tebal" style="margin-bottom:2px">Amaran ketidakhadiran</p>' +
+      '<p class="kecil"><b>' + k.bil + ' kali</b> tidak hadir tanpa makluman. ' +
+      'Had ' + u.selamat(CT.sukatan.program(CT.jadual.programMurid(m)).nama) +
+      ' ialah ' + k.had + ' kali.</p>' +
+      '<div class="baris-lipat" style="margin-top:10px">' +
+      k.tarikh.map(function (t) {
+        var p = u.pecah(t);
+        return '<span class="lencana cip-tarikh">' +
+          u.selamat(CT.jadual.namaHariPendek(u.hariMinggu(t))) + ' ' +
+          u.selamat(('0' + p.hari).slice(-2) + '/' + ('0' + p.bulan).slice(-2)) +
+          '</span>';
+      }).join('') + '</div>' +
+      (k.belumDitanda
+        ? '<p class="kecil" style="margin-top:10px"><b>' + k.belumDitanda +
+          '</b> ketidakhadiran lain belum ditanda sebabnya, jadi ia tidak dikira ' +
+          'di sini. Semak dalam tab Kehadiran jika perlu.</p>'
+        : '') +
+      '<button class="butang butang-bahaya butang-penuh jarak-atas" type="button" ' +
+      'data-surat>Muat turun surat amaran (PDF)</button>';
+
+    kad.querySelector('[data-surat]').addEventListener('click', function () {
+      CT.bar.muatTurun(m, k);
+      CT.ui.toast('Surat amaran dimuat turun.');
+    });
+    return kad;
   }
 
   /* ---------- Data contoh (pilihan guru) ---------- */
@@ -5925,6 +6523,12 @@ CT.views.murid = (function () {
     skrin.appendChild(seksyen);
 
     function lukisSenarai() {
+      var tarikhSemester = CT.ringkasan.tarikhDiambil();
+      petaBar = {};
+      semua.forEach(function (m) {
+        petaBar[m.id] = CT.bar.keadaan(m, tarikhSemester);
+      });
+
       seksyen.innerHTML = '';
       if (!semua.length) {
         var butang = document.createElement('button');
@@ -6487,7 +7091,53 @@ CT.views.kehadiran = (function () {
       kotak.appendChild(kumpulan);
     });
 
+    kotak.appendChild(resetKehadiran());
+
     CT.ui.bukaLapisan('Ketidakhadiran Semester', kotak);
+  }
+
+  /* Reset kehadiran sahaja, diletakkan di bawah sekali dalam ringkasan ini
+     kerana di sinilah guru melihat bahawa angka semester lepas masih tercampur.
+     Rupanya sengaja kabur: ia bukan tindakan harian, dan butang yang terang
+     di hujung senarai menjemput tekanan yang tidak disengajakan. */
+  function resetKehadiran() {
+    var bekas = document.createElement('div');
+    bekas.className = 'reset-kabur';
+
+    var nota = document.createElement('p');
+    nota.className = 'kecil';
+    nota.textContent = 'Kehadiran semester lepas masih dikira dalam ringkasan ini ' +
+      'selagi ia tidak dibuang.';
+    bekas.appendChild(nota);
+
+    var butang = document.createElement('button');
+    butang.type = 'button';
+    butang.className = 'butang butang-luar butang-kecil butang-penuh butang-kabur';
+    butang.textContent = 'Reset kehadiran semester';
+    butang.addEventListener('click', function () {
+      var bilTarikh = CT.ringkasan.tarikhDiambil().length;
+      CT.ui.sahkan('Reset kehadiran semester',
+        'Buang semua rekod kehadiran dan sebab ketidakhadiran (' + bilTarikh +
+        ' hari) supaya semester baharu bermula daripada kosong? Rekod bacaan, ' +
+        'markah ujian, nota dan senarai murid tidak disentuh. Tindakan ini ' +
+        'boleh dibatalkan melalui Tentang & Sandaran.',
+        function () {
+          /* Titik undur disimpan dahulu, sama seperti Mula Semester Baharu.
+             Jika ia gagal ditulis, tiada apa yang dibuang. */
+          if (!CT.sandaran.titikUndurBaharu()) {
+            CT.ui.toast('Titik undur tidak dapat disimpan. Buat sandaran dahulu.');
+            return;
+          }
+          CT.store.buang('kehadiran');
+          CT.store.buang('hadirButiran');
+          CT.store.lapor('kehadiran');
+          muatDraf();
+          CT.ui.toast('Kehadiran semester direset.');
+          CT.app.segarSemula();
+        }, 'Ya, reset kehadiran');
+    });
+    bekas.appendChild(butang);
+    return bekas;
   }
 
   function tetapTarikh(baru) {
@@ -6855,6 +7505,14 @@ CT.views.rekod = (function () {
     // Juz sentiasa mengikut muka surat mula apabila muka surat itu ada.
     var nilaiJuz = CT.sukatan.juzUntukHalaman(nilaiMula) || r.juz || '';
 
+    /* Pelajar Ijazah dinilai melalui Ujian Hafazan mingguan. Muka surat masih
+       boleh direkod, tetapi ia catatan sampingan — bukan markahnya — jadi
+       medannya disembunyikan sehingga guru memintanya. */
+    var ijazah = kunciProgram(murid) === 'ijazah';
+    var mingguIni = CT.sheet.mingguUntuk(tarikh);
+    var rekodUjian = (ijazah && mingguIni) ? CT.ujian.minggu(murid.id, mingguIni) : null;
+    var markahUjian = CT.ujian.markahMinggu(rekodUjian);
+
     var kotak = document.createElement('div');
     kotak.innerHTML =
       '<p class="kecil tebal" style="margin-bottom:4px">' + u.selamat(murid.nama) + '</p>' +
@@ -6873,6 +7531,15 @@ CT.views.rekod = (function () {
       '<input type="text" class="nota-tidak-hadir" id="r-nota-tidak" maxlength="200" ' +
       'placeholder="Nota ketidakhadiran (pilihan)" aria-label="Nota ketidakhadiran">' +
       '</div></div>' +
+
+      (ijazah ? blokUjian(mingguIni, markahUjian, rekodUjian) : '') +
+
+      (ijazah
+        ? '<button class="butang butang-luar butang-penuh butang-kecil" type="button" ' +
+          'data-togol-muka style="margin-bottom:12px">Rekod muka surat (pilihan)</button>'
+        : '') +
+
+      '<div data-panel-muka' + (ijazah ? ' class="tersembunyi"' : '') + '>' +
 
       '<div class="medan-dua">' +
       '<div class="medan"><label for="r-mula">Muka surat hafazan mula</label>' +
@@ -6898,6 +7565,8 @@ CT.views.rekod = (function () {
           (sambung.juz ? ' (Juz ' + sambung.juz + ')' : '') +
           '. Boleh diubah jika perlu.</div>'
         : '') +
+
+      '</div>' +
 
       '<div class="medan"><label for="r-nota">Nota harian</label>' +
       '<textarea id="r-nota" placeholder="Catatan guru untuk tarikh ini">' +
@@ -6973,6 +7642,17 @@ CT.views.rekod = (function () {
       }
     }
 
+    var togolMuka = kotak.querySelector('[data-togol-muka]');
+    if (togolMuka) {
+      var panelMuka = kotak.querySelector('[data-panel-muka]');
+      togolMuka.addEventListener('click', function () {
+        var tersembunyi = panelMuka.classList.toggle('tersembunyi');
+        togolMuka.textContent = tersembunyi
+          ? 'Rekod muka surat (pilihan)'
+          : 'Sembunyikan muka surat';
+      });
+    }
+
     medanMula.addEventListener('input', kiraJuz);
     medanHabis.addEventListener('input', kiraJuz);
     medanJuz.addEventListener('change', function () {
@@ -6982,13 +7662,13 @@ CT.views.rekod = (function () {
     });
     kiraJuz();
 
-    kotak.querySelector('[data-simpan]').addEventListener('click', function () {
+    function simpan(selepas) {
       var mula = kotak.querySelector('#r-mula').value.trim();
       var habis = kotak.querySelector('#r-habis').value.trim();
 
       if (mula && habis && +habis < +mula) {
         CT.ui.toast('Muka surat habis mesti sama atau lebih besar daripada muka surat mula.');
-        return;
+        return false;
       }
 
       // Kehadiran: hanya murid ini pada tarikh ini disentuh.
@@ -7023,9 +7703,48 @@ CT.views.rekod = (function () {
       CT.ui.tutupLapisan();
       CT.ui.toast('Rekod ' + u.tarikhRingkas(tarikh) + ' disimpan.');
       CT.app.segarSemula();
+      if (selepas) { selepas(); }
+      return true;
+    }
+
+    kotak.querySelector('[data-simpan]').addEventListener('click', function () {
+      simpan(null);
     });
 
+    /* Rekod disimpan dahulu, kemudian borang ujian dibuka. Lapisan hanya satu,
+       jadi membuka borang ujian terus akan membuang apa yang guru baru taip. */
+    var butangUjian = kotak.querySelector('[data-buka-ujian]');
+    if (butangUjian) {
+      butangUjian.addEventListener('click', function () {
+        simpan(function () { CT.borangUjian.buka(murid.id); });
+      });
+    }
+
     return kotak;
+  }
+
+  /* Kad Ujian Hafazan di dalam borang kemas kini, untuk pelajar Ijazah. */
+  function blokUjian(minggu, markah, rekod) {
+    var keadaan;
+    if (!minggu) {
+      keadaan = 'Tarikh ini di luar 14 minggu semester.';
+    } else if (markah !== null) {
+      keadaan = 'Minggu <b>M' + u.pad(minggu) + '</b> &middot; <b>' + markah +
+        ' / ' + CT.ujian.MARKAH_MINGGU + '</b> markah';
+    } else if (rekod) {
+      keadaan = 'Minggu <b>M' + u.pad(minggu) + '</b> &middot; direkod tetapi belum bermarkah';
+    } else {
+      keadaan = 'Minggu <b>M' + u.pad(minggu) + '</b> &middot; belum diuji';
+    }
+
+    return '<div class="kad kad-rapat" style="margin-bottom:14px">' +
+      '<p class="tebal" style="margin-bottom:2px">Ujian Hafazan</p>' +
+      '<p class="kecil">' + keadaan + '</p>' +
+      '<p class="kecil" style="margin-top:6px">Markah sebenar pelajar Ijazah ' +
+      'datang daripada ujian mingguan ini, bukan daripada muka surat dihantar.</p>' +
+      '<button class="butang butang-penuh jarak-atas" type="button" data-buka-ujian>' +
+      'Simpan &amp; buka Ujian Hafazan</button>' +
+      '</div>';
   }
 
   function kadRekod(murid) {
@@ -7036,6 +7755,12 @@ CT.views.rekod = (function () {
     // "Kemas kini" dan dalam tab Nota.
     var sambungKad = (!r.mukaMula && !r.mukaHabis)
       ? CT.sukatan.cadanganSambungan(murid.id, tarikh)
+      : null;
+
+    var ijazahKad = kunciProgram(murid) === 'ijazah';
+    var mingguKad = ijazahKad ? CT.sheet.mingguUntuk(tarikh) : null;
+    var markahKad = mingguKad
+      ? CT.ujian.markahMinggu(CT.ujian.minggu(murid.id, mingguKad))
       : null;
 
     var kad = document.createElement('div');
@@ -7066,13 +7791,34 @@ CT.views.rekod = (function () {
         : '<span class="kosong">Muka surat belum direkod</span>' +
           (sambungKad ? '<br><span class="kecil">Sambung dari ' + sambungKad.mula + '</span>' : '')) +
       '</div>' +
+      (ijazahKad
+        ? '<div><b>Ujian hafazan</b>' +
+          (mingguKad
+            ? (markahKad !== null
+              ? 'M' + u.pad(mingguKad) + ' &middot; ' + markahKad + ' / ' +
+                CT.ujian.MARKAH_MINGGU
+              : 'M' + u.pad(mingguKad) + ' &middot; <span class="kosong">belum diuji</span>')
+            : '<span class="kosong">Luar 14 minggu</span>') +
+          '</div>'
+        : '') +
       '</div>' +
-      '<button class="butang butang-luar butang-penuh jarak-atas" type="button" data-kemaskini>' +
-      'Kemas kini</button>';
+      '<div class="baris-lipat jarak-atas">' +
+      (ijazahKad
+        ? '<button class="butang tumbuh" type="button" data-ujian>Ujian Hafazan</button>'
+        : '') +
+      '<button class="butang butang-luar tumbuh" type="button" data-kemaskini>' +
+      'Kemas kini</button>' +
+      '</div>';
 
     kad.querySelector('[data-kemaskini]').addEventListener('click', function () {
       CT.ui.bukaLapisan('Kemas Kini Rekod', borang(murid));
     });
+    var butangUjianKad = kad.querySelector('[data-ujian]');
+    if (butangUjianKad) {
+      butangUjianKad.addEventListener('click', function () {
+        CT.borangUjian.buka(murid.id);
+      });
+    }
     return kad;
   }
 
@@ -7164,9 +7910,6 @@ CT.views.sukatan = (function () {
   var tapisProgram = 'diploma';
   var paparJadual = false;
   var paparGraf = false;
-  /* Borang Ujian Hafazan ialah paparan kedua dalam tab ini, dan hanya untuk
-     Ijazah: Diploma dinilai mengikut muka surat dihantar, bukan markah. */
-  var paparUjian = false;
 
   function lencanaStatus(status) {
     var kelas = {
@@ -7543,31 +8286,19 @@ CT.views.sukatan = (function () {
       b.className = tapisProgram === p[0] ? 'aktif' : '';
       b.addEventListener('click', function () {
         tapisProgram = p[0];
-        if (p[0] !== 'ijazah') { paparUjian = false; }
         CT.app.segarSemula();
       });
       tapis.appendChild(b);
     });
     skrin.appendChild(tapis);
 
-    /* Paparan kedua untuk Ijazah sahaja. */
+    /* Pelajar Ijazah dinilai melalui Ujian Hafazan mingguan, bukan melalui
+       muka surat dihantar. Carta sukatan tidak dipaparkan untuk mereka —
+       ia bukan ukuran sebenar bagi program ini. Muka surat masih boleh
+       direkod dalam tab Rekod sebagai catatan sampingan. */
     if (tapisProgram === 'ijazah') {
-      var tapisPapar = document.createElement('div');
-      tapisPapar.className = 'tapis jarak-atas';
-      [[false, 'Sukatan'], [true, 'Ujian Hafazan']].forEach(function (x) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = x[1];
-        b.className = paparUjian === x[0] ? 'aktif' : '';
-        b.addEventListener('click', function () {
-          paparUjian = x[0];
-          CT.app.segarSemula();
-        });
-        tapisPapar.appendChild(b);
-      });
-      skrin.appendChild(tapisPapar);
-
-      if (paparUjian) { senaraiUjian(skrin); return; }
+      senaraiUjian(skrin);
+      return;
     }
 
     /* Data */
@@ -7996,7 +8727,7 @@ window.CT = window.CT || {};
 
   /* Versi aplikasi. Naikkan bersama VERSI dalam sw.js setiap kali kod diubah,
      supaya guru boleh mengesahkan binaan mana yang sedang berjalan. */
-  CT.VERSI = '1.15.0';
+  CT.VERSI = '1.16.0';
 
   var TAB = ['utama', 'murid', 'kehadiran', 'kalendar', 'rekod', 'sukatan',
     'quran', 'nota'];

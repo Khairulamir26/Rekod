@@ -80,24 +80,77 @@ window.CT = window.CT || {};
     return CT.jadual.programMurid(m) === 'ijazah' ? 'DEG' : 'DIP';
   }
 
-  /* Muka surat terkini bagi setiap minggu dalam julat: halaman tertinggi yang
-     dicapai murid dalam minggu itu. Minggu tanpa rekod sengaja ditinggalkan —
-     skrip helaian hanya menulis sel yang ada nilainya, jadi apa yang guru taip
-     sendiri dalam helaian tidak akan dikosongkan. */
-  function mingguMurid(muridId, dari, hingga, mula) {
+  /* Nilai lajur M bagi pelajar Diploma: julat bacaan minggu itu, daripada muka
+     surat paling awal yang dimulakan hingga muka surat paling jauh yang
+     dihabiskan. Contoh: mula muka 3 pada Isnin dan habis muka 10 pada Jumaat
+     menghasilkan "3-10". Satu muka surat sahaja ditulis sebagai satu nombor.
+
+     Minggu tanpa rekod sengaja ditinggalkan — skrip helaian hanya menulis sel
+     yang ada nilainya, jadi apa yang guru taip sendiri dalam helaian tidak
+     akan dikosongkan. */
+  function mingguBacaan(muridId, dari, hingga, mula) {
     var rekod = CT.store.baca('rekod', {}) || {};
-    var hasil = {};
+    var julat = {};
+
     Object.keys(rekod).forEach(function (t) {
       if (t < dari || t > hingga) { return; }
       var r = (rekod[t] || {})[muridId];
       if (!r) { return; }
-      var halaman = +r.mukaHabis || +r.mukaMula || 0;
-      if (!halaman) { return; }
+
+      var a = +r.mukaMula || 0;
+      var b = +r.mukaHabis || 0;
+      if (!a && !b) { return; }
+      if (!a) { a = b; }
+      if (!b) { b = a; }
+      if (a > b) { var tukar = a; a = b; b = tukar; }
+
       var n = mingguUntuk(t, mula);
       if (!n) { return; }
-      if (!hasil[n] || halaman > hasil[n]) { hasil[n] = halaman; }
+
+      if (!julat[n]) { julat[n] = { mula: a, habis: b }; }
+      else {
+        if (a < julat[n].mula) { julat[n].mula = a; }
+        if (b > julat[n].habis) { julat[n].habis = b; }
+      }
+    });
+
+    var hasil = {};
+    Object.keys(julat).forEach(function (n) {
+      var j = julat[n];
+      hasil[n] = j.mula === j.habis ? j.mula : (j.mula + '-' + j.habis);
     });
     return hasil;
+  }
+
+  /* Nilai lajur M bagi pelajar Ijazah: markah Ujian Hafazan minggu itu.
+     Nombor minggu datang terus daripada borang ujian (M1..M14), bukan
+     daripada tarikh — itulah maksud lajur itu bagi mereka. Minggu yang tiada
+     tarikh dikira berada pada minggu semesternya sendiri supaya penapis
+     tarikh tetap boleh menilainya. */
+  function mingguUjian(muridId, dari, hingga) {
+    var rekod = CT.ujian.untukMurid(muridId);
+    var hasil = {};
+
+    Object.keys(rekod).forEach(function (kunci) {
+      var n = parseInt(kunci, 10);
+      if (!(n >= 1 && n <= MINGGU_MAKS)) { return; }
+
+      var markah = CT.ujian.markahMinggu(rekod[kunci]);
+      if (markah === null) { return; }
+
+      var tarikh = rekod[kunci].tarikh || CT.ujian.tarikhCadangan(n);
+      if (tarikh < dari || tarikh > hingga) { return; }
+
+      hasil[n] = markah;
+    });
+
+    return hasil;
+  }
+
+  function mingguMurid(murid, dari, hingga, mula) {
+    return CT.jadual.programMurid(murid) === 'ijazah'
+      ? mingguUjian(murid.id, dari, hingga)
+      : mingguBacaan(murid.id, dari, hingga, mula);
   }
 
   /* Catatan hanya dihantar jika e-Dawam benar-benar mempunyai nota dalam julat
@@ -126,7 +179,11 @@ window.CT = window.CT || {};
         telefon: String(m.telefon || '').trim(),
         hifzq: CT.sukatan.namaTahap(CT.jadual.programMurid(m), m.hifz || ''),
         catatan: catatanMurid(m.id, t.dari, t.hingga),
-        minggu: mingguMurid(m.id, t.dari, t.hingga, mula)
+        /* Diploma menghantar julat muka surat, Ijazah menghantar markah ujian.
+           Lajur helaian sama; yang berbeza hanya apa yang bermakna bagi
+           program itu. */
+        jenisMinggu: CT.jadual.programMurid(m) === 'ijazah' ? 'markah' : 'bacaan',
+        minggu: mingguMurid(m, t.dari, t.hingga, mula)
       };
     });
 
@@ -339,6 +396,8 @@ window.CT = window.CT || {};
 
     mingguUntuk: mingguUntuk,
     mingguKalendar: mingguKalendar,
+    mingguBacaan: mingguBacaan,
+    mingguUjian: mingguUjian,
     tempoh: tempoh,
     bina: bina,
     pratonton: pratonton,

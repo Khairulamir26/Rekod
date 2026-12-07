@@ -39,7 +39,11 @@ window.CT = window.CT || {};
     var tarikh = senaraiTarikh || tarikhDiambil();
     var hasil = {
       kelas: 0, hadir: 0, tidak: 0, belum: 0,
-      dimaklum: 0, tidakDimaklum: 0, tarikhTidak: []
+      dimaklum: 0, tidakDimaklum: 0, tarikhTidak: [],
+      /* Tarikh yang ditanda "tidak dimaklum" sahaja. Surat amaran dibina
+         daripada senarai ini, bukan daripada tarikhTidak, supaya ketidakhadiran
+         yang sebabnya belum ditanda tidak pernah dikira sebagai salah murid. */
+      tarikhTidakDimaklum: []
     };
 
     tarikh.forEach(function (t) {
@@ -54,7 +58,10 @@ window.CT = window.CT || {};
       hasil.tarikhTidak.push(t);
       var b = CT.store.butiranMurid(t, murid.id) || {};
       if (b.maklum === 'dimaklum') { hasil.dimaklum++; }
-      else if (b.maklum === 'tidak-dimaklum') { hasil.tidakDimaklum++; }
+      else if (b.maklum === 'tidak-dimaklum') {
+        hasil.tidakDimaklum++;
+        hasil.tarikhTidakDimaklum.push(t);
+      }
     });
 
     hasil.peratus = hasil.kelas ? Math.round((hasil.hadir / hasil.kelas) * 100) : 0;

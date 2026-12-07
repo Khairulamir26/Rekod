@@ -2,7 +2,7 @@
    PENTING: naikkan VERSI setiap kali fail aplikasi diubah supaya cache lama
    digantikan. Data guru (localStorage / IndexedDB) tidak pernah disentuh di sini. */
 
-var VERSI = 'edawam-v1.15.0';
+var VERSI = 'edawam-v1.16.0';
 
 var FAIL_TERAS = [
   './',
@@ -17,6 +17,8 @@ var FAIL_TERAS = [
   './js/surah.js',
   './js/ujian.js',
   './js/ringkasan.js',
+  './js/pdf.js',
+  './js/bar.js',
   './js/sandaran.js',
   './js/sheet.js',
   './js/semester.js',

@@ -492,7 +492,53 @@ CT.views.kehadiran = (function () {
       kotak.appendChild(kumpulan);
     });
 
+    kotak.appendChild(resetKehadiran());
+
     CT.ui.bukaLapisan('Ketidakhadiran Semester', kotak);
+  }
+
+  /* Reset kehadiran sahaja, diletakkan di bawah sekali dalam ringkasan ini
+     kerana di sinilah guru melihat bahawa angka semester lepas masih tercampur.
+     Rupanya sengaja kabur: ia bukan tindakan harian, dan butang yang terang
+     di hujung senarai menjemput tekanan yang tidak disengajakan. */
+  function resetKehadiran() {
+    var bekas = document.createElement('div');
+    bekas.className = 'reset-kabur';
+
+    var nota = document.createElement('p');
+    nota.className = 'kecil';
+    nota.textContent = 'Kehadiran semester lepas masih dikira dalam ringkasan ini ' +
+      'selagi ia tidak dibuang.';
+    bekas.appendChild(nota);
+
+    var butang = document.createElement('button');
+    butang.type = 'button';
+    butang.className = 'butang butang-luar butang-kecil butang-penuh butang-kabur';
+    butang.textContent = 'Reset kehadiran semester';
+    butang.addEventListener('click', function () {
+      var bilTarikh = CT.ringkasan.tarikhDiambil().length;
+      CT.ui.sahkan('Reset kehadiran semester',
+        'Buang semua rekod kehadiran dan sebab ketidakhadiran (' + bilTarikh +
+        ' hari) supaya semester baharu bermula daripada kosong? Rekod bacaan, ' +
+        'markah ujian, nota dan senarai murid tidak disentuh. Tindakan ini ' +
+        'boleh dibatalkan melalui Tentang & Sandaran.',
+        function () {
+          /* Titik undur disimpan dahulu, sama seperti Mula Semester Baharu.
+             Jika ia gagal ditulis, tiada apa yang dibuang. */
+          if (!CT.sandaran.titikUndurBaharu()) {
+            CT.ui.toast('Titik undur tidak dapat disimpan. Buat sandaran dahulu.');
+            return;
+          }
+          CT.store.buang('kehadiran');
+          CT.store.buang('hadirButiran');
+          CT.store.lapor('kehadiran');
+          muatDraf();
+          CT.ui.toast('Kehadiran semester direset.');
+          CT.app.segarSemula();
+        }, 'Ya, reset kehadiran');
+    });
+    bekas.appendChild(butang);
+    return bekas;
   }
 
   function tetapTarikh(baru) {

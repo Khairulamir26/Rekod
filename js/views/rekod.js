@@ -51,6 +51,14 @@ CT.views.rekod = (function () {
     // Juz sentiasa mengikut muka surat mula apabila muka surat itu ada.
     var nilaiJuz = CT.sukatan.juzUntukHalaman(nilaiMula) || r.juz || '';
 
+    /* Pelajar Ijazah dinilai melalui Ujian Hafazan mingguan. Muka surat masih
+       boleh direkod, tetapi ia catatan sampingan — bukan markahnya — jadi
+       medannya disembunyikan sehingga guru memintanya. */
+    var ijazah = kunciProgram(murid) === 'ijazah';
+    var mingguIni = CT.sheet.mingguUntuk(tarikh);
+    var rekodUjian = (ijazah && mingguIni) ? CT.ujian.minggu(murid.id, mingguIni) : null;
+    var markahUjian = CT.ujian.markahMinggu(rekodUjian);
+
     var kotak = document.createElement('div');
     kotak.innerHTML =
       '<p class="kecil tebal" style="margin-bottom:4px">' + u.selamat(murid.nama) + '</p>' +
@@ -69,6 +77,15 @@ CT.views.rekod = (function () {
       '<input type="text" class="nota-tidak-hadir" id="r-nota-tidak" maxlength="200" ' +
       'placeholder="Nota ketidakhadiran (pilihan)" aria-label="Nota ketidakhadiran">' +
       '</div></div>' +
+
+      (ijazah ? blokUjian(mingguIni, markahUjian, rekodUjian) : '') +
+
+      (ijazah
+        ? '<button class="butang butang-luar butang-penuh butang-kecil" type="button" ' +
+          'data-togol-muka style="margin-bottom:12px">Rekod muka surat (pilihan)</button>'
+        : '') +
+
+      '<div data-panel-muka' + (ijazah ? ' class="tersembunyi"' : '') + '>' +
 
       '<div class="medan-dua">' +
       '<div class="medan"><label for="r-mula">Muka surat hafazan mula</label>' +
@@ -94,6 +111,8 @@ CT.views.rekod = (function () {
           (sambung.juz ? ' (Juz ' + sambung.juz + ')' : '') +
           '. Boleh diubah jika perlu.</div>'
         : '') +
+
+      '</div>' +
 
       '<div class="medan"><label for="r-nota">Nota harian</label>' +
       '<textarea id="r-nota" placeholder="Catatan guru untuk tarikh ini">' +
@@ -169,6 +188,17 @@ CT.views.rekod = (function () {
       }
     }
 
+    var togolMuka = kotak.querySelector('[data-togol-muka]');
+    if (togolMuka) {
+      var panelMuka = kotak.querySelector('[data-panel-muka]');
+      togolMuka.addEventListener('click', function () {
+        var tersembunyi = panelMuka.classList.toggle('tersembunyi');
+        togolMuka.textContent = tersembunyi
+          ? 'Rekod muka surat (pilihan)'
+          : 'Sembunyikan muka surat';
+      });
+    }
+
     medanMula.addEventListener('input', kiraJuz);
     medanHabis.addEventListener('input', kiraJuz);
     medanJuz.addEventListener('change', function () {
@@ -178,13 +208,13 @@ CT.views.rekod = (function () {
     });
     kiraJuz();
 
-    kotak.querySelector('[data-simpan]').addEventListener('click', function () {
+    function simpan(selepas) {
       var mula = kotak.querySelector('#r-mula').value.trim();
       var habis = kotak.querySelector('#r-habis').value.trim();
 
       if (mula && habis && +habis < +mula) {
         CT.ui.toast('Muka surat habis mesti sama atau lebih besar daripada muka surat mula.');
-        return;
+        return false;
       }
 
       // Kehadiran: hanya murid ini pada tarikh ini disentuh.
@@ -219,9 +249,48 @@ CT.views.rekod = (function () {
       CT.ui.tutupLapisan();
       CT.ui.toast('Rekod ' + u.tarikhRingkas(tarikh) + ' disimpan.');
       CT.app.segarSemula();
+      if (selepas) { selepas(); }
+      return true;
+    }
+
+    kotak.querySelector('[data-simpan]').addEventListener('click', function () {
+      simpan(null);
     });
 
+    /* Rekod disimpan dahulu, kemudian borang ujian dibuka. Lapisan hanya satu,
+       jadi membuka borang ujian terus akan membuang apa yang guru baru taip. */
+    var butangUjian = kotak.querySelector('[data-buka-ujian]');
+    if (butangUjian) {
+      butangUjian.addEventListener('click', function () {
+        simpan(function () { CT.borangUjian.buka(murid.id); });
+      });
+    }
+
     return kotak;
+  }
+
+  /* Kad Ujian Hafazan di dalam borang kemas kini, untuk pelajar Ijazah. */
+  function blokUjian(minggu, markah, rekod) {
+    var keadaan;
+    if (!minggu) {
+      keadaan = 'Tarikh ini di luar 14 minggu semester.';
+    } else if (markah !== null) {
+      keadaan = 'Minggu <b>M' + u.pad(minggu) + '</b> &middot; <b>' + markah +
+        ' / ' + CT.ujian.MARKAH_MINGGU + '</b> markah';
+    } else if (rekod) {
+      keadaan = 'Minggu <b>M' + u.pad(minggu) + '</b> &middot; direkod tetapi belum bermarkah';
+    } else {
+      keadaan = 'Minggu <b>M' + u.pad(minggu) + '</b> &middot; belum diuji';
+    }
+
+    return '<div class="kad kad-rapat" style="margin-bottom:14px">' +
+      '<p class="tebal" style="margin-bottom:2px">Ujian Hafazan</p>' +
+      '<p class="kecil">' + keadaan + '</p>' +
+      '<p class="kecil" style="margin-top:6px">Markah sebenar pelajar Ijazah ' +
+      'datang daripada ujian mingguan ini, bukan daripada muka surat dihantar.</p>' +
+      '<button class="butang butang-penuh jarak-atas" type="button" data-buka-ujian>' +
+      'Simpan &amp; buka Ujian Hafazan</button>' +
+      '</div>';
   }
 
   function kadRekod(murid) {
@@ -232,6 +301,12 @@ CT.views.rekod = (function () {
     // "Kemas kini" dan dalam tab Nota.
     var sambungKad = (!r.mukaMula && !r.mukaHabis)
       ? CT.sukatan.cadanganSambungan(murid.id, tarikh)
+      : null;
+
+    var ijazahKad = kunciProgram(murid) === 'ijazah';
+    var mingguKad = ijazahKad ? CT.sheet.mingguUntuk(tarikh) : null;
+    var markahKad = mingguKad
+      ? CT.ujian.markahMinggu(CT.ujian.minggu(murid.id, mingguKad))
       : null;
 
     var kad = document.createElement('div');
@@ -262,13 +337,34 @@ CT.views.rekod = (function () {
         : '<span class="kosong">Muka surat belum direkod</span>' +
           (sambungKad ? '<br><span class="kecil">Sambung dari ' + sambungKad.mula + '</span>' : '')) +
       '</div>' +
+      (ijazahKad
+        ? '<div><b>Ujian hafazan</b>' +
+          (mingguKad
+            ? (markahKad !== null
+              ? 'M' + u.pad(mingguKad) + ' &middot; ' + markahKad + ' / ' +
+                CT.ujian.MARKAH_MINGGU
+              : 'M' + u.pad(mingguKad) + ' &middot; <span class="kosong">belum diuji</span>')
+            : '<span class="kosong">Luar 14 minggu</span>') +
+          '</div>'
+        : '') +
       '</div>' +
-      '<button class="butang butang-luar butang-penuh jarak-atas" type="button" data-kemaskini>' +
-      'Kemas kini</button>';
+      '<div class="baris-lipat jarak-atas">' +
+      (ijazahKad
+        ? '<button class="butang tumbuh" type="button" data-ujian>Ujian Hafazan</button>'
+        : '') +
+      '<button class="butang butang-luar tumbuh" type="button" data-kemaskini>' +
+      'Kemas kini</button>' +
+      '</div>';
 
     kad.querySelector('[data-kemaskini]').addEventListener('click', function () {
       CT.ui.bukaLapisan('Kemas Kini Rekod', borang(murid));
     });
+    var butangUjianKad = kad.querySelector('[data-ujian]');
+    if (butangUjianKad) {
+      butangUjianKad.addEventListener('click', function () {
+        CT.borangUjian.buka(murid.id);
+      });
+    }
     return kad;
   }
 
