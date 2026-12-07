@@ -98,11 +98,52 @@ window.CT = window.CT || {};
     return keluar;
   }
 
+  /* ---------- Imej ----------
+
+     PDF menerima JPEG terus melalui penapis DCTDecode, tanpa perlu memampat
+     apa-apa sendiri. Jadi logo dilukis pada kanvas di atas latar putih (JPEG
+     tiada lut sinar), kemudian bait JPEG itu dibenamkan apa adanya. Ini cara
+     paling kecil dan paling serasi yang boleh dibuat tanpa pustaka luar.
+
+     Kanvas boleh menjadi "tainted" apabila fail dibuka terus dari cakera
+     (protokol file:), dan toDataURL akan gagal. Pemanggil mesti bersedia
+     meneruskan tanpa imej. */
+  function muatImej(sumber, lebarPiksel) {
+    return new Promise(function (terima, tolak) {
+      var imej = new Image();
+      imej.onload = function () {
+        try {
+          var lebar = Math.min(lebarPiksel || 900, imej.naturalWidth);
+          var tinggi = Math.round(lebar * (imej.naturalHeight / imej.naturalWidth));
+
+          var kanvas = document.createElement('canvas');
+          kanvas.width = lebar;
+          kanvas.height = tinggi;
+          var konteks = kanvas.getContext('2d');
+          konteks.fillStyle = '#ffffff';
+          konteks.fillRect(0, 0, lebar, tinggi);
+          konteks.drawImage(imej, 0, 0, lebar, tinggi);
+
+          var dataUri = kanvas.toDataURL('image/jpeg', 0.92);
+          var base64 = dataUri.slice(dataUri.indexOf(',') + 1);
+          var mentah = atob(base64);
+          var bait = new Uint8Array(mentah.length);
+          for (var i = 0; i < mentah.length; i++) { bait[i] = mentah.charCodeAt(i); }
+
+          terima({ bait: bait, lebar: lebar, tinggi: tinggi });
+        } catch (e) { tolak(e); }
+      };
+      imej.onerror = function () { tolak(new Error('Imej tidak dapat dimuat.')); };
+      imej.src = sumber;
+    });
+  }
+
   /* ---------- Susun atur ---------- */
 
   /* blok: senarai arahan.
        { teks, saiz, tebal, tengah, kiri }   satu perenggan
        { label, nilai, lajur }               baris dua lajur, contoh "Nama : Ali"
+       { imej, lebar, tengah }               imej daripada muatImej()
        { ruang }                             ruang menegak dalam unit PDF
        { garis }                             garis mendatar penuh lebar
 
@@ -136,6 +177,19 @@ window.CT = window.CT || {};
         ruangCukup(10);
         semasa.push({ jenis: 'garis', y: y - 4 });
         y -= 10;
+        return;
+      }
+
+      if (b.imej) {
+        var lebarImej = b.lebar || 180;
+        var tinggiImej = lebarImej * (b.imej.tinggi / b.imej.lebar);
+        ruangCukup(tinggiImej);
+        var xImej = b.tengah === false ? JIDAR : (LEBAR - lebarImej) / 2;
+        semasa.push({
+          jenis: 'imej', imej: b.imej,
+          x: xImej, y: y - tinggiImej, w: lebarImej, h: tinggiImej
+        });
+        y -= tinggiImej;
         return;
       }
 
@@ -179,9 +233,14 @@ window.CT = window.CT || {};
 
   /* ---------- Penulis fail ---------- */
 
-  function aliran(unsur) {
+  function aliran(unsur, namaImej) {
     var keluar = [];
     unsur.forEach(function (x) {
+      if (x.jenis === 'imej') {
+        keluar.push('q ' + x.w.toFixed(2) + ' 0 0 ' + x.h.toFixed(2) + ' ' +
+          x.x.toFixed(2) + ' ' + x.y.toFixed(2) + ' cm /' + namaImej(x.imej) + ' Do Q');
+        return;
+      }
       if (x.jenis === 'garis') {
         keluar.push('0.6 w ' + JIDAR + ' ' + x.y.toFixed(2) + ' m ' +
           (LEBAR - JIDAR) + ' ' + x.y.toFixed(2) + ' l S');
@@ -193,6 +252,18 @@ window.CT = window.CT || {};
     return keluar.join('\n');
   }
 
+  /* Bait mentah ditukar kepada rentetan satu-bait-satu-aksara. Dipotong
+     kepada kepingan kerana String.fromCharCode.apply melimpahkan tindanan
+     panggilan apabila tatasusunan terlalu panjang. */
+  function baitKeRentetan(bait) {
+    var kepingan = [];
+    var saiz = 8192;
+    for (var i = 0; i < bait.length; i += saiz) {
+      kepingan.push(String.fromCharCode.apply(null, bait.subarray(i, i + saiz)));
+    }
+    return kepingan.join('');
+  }
+
   function jana(blok, meta) {
     meta = meta || {};
     var halaman = susun(blok);
@@ -200,28 +271,53 @@ window.CT = window.CT || {};
     var objek = [];                   // objek[i] ialah objek nombor i+1
     function tambah(isi) { objek.push(isi); return objek.length; }
 
+    /* Imej yang benar-benar digunakan dikumpul dahulu. Imej yang sama pada
+       beberapa halaman hanya dibenamkan sekali. */
+    var imejUnik = [];
+    halaman.forEach(function (unsur) {
+      unsur.forEach(function (x) {
+        if (x.jenis === 'imej' && imejUnik.indexOf(x.imej) === -1) { imejUnik.push(x.imej); }
+      });
+    });
+    function namaImej(imej) { return 'Im' + (imejUnik.indexOf(imej) + 1); }
+
     /* Nombor objek dikira dahulu supaya rujukan silang tepat. */
     var nKatalog = 1;
     var nPages = 2;
     var nFon1 = 3;
     var nFon2 = 4;
-    var nPertama = 5;                 // setiap halaman: objek halaman + aliran
+    var nImejPertama = 5;
+    var nPertama = nImejPertama + imejUnik.length;   // halaman: objek + aliran
 
     var kanak = [];
     for (var i = 0; i < halaman.length; i++) { kanak.push((nPertama + i * 2) + ' 0 R'); }
+
+    var sumberImej = imejUnik.length
+      ? ' /XObject << ' + imejUnik.map(function (imej, idx) {
+        return '/' + namaImej(imej) + ' ' + (nImejPertama + idx) + ' 0 R';
+      }).join(' ') + ' >>'
+      : '';
 
     tambah('<< /Type /Catalog /Pages ' + nPages + ' 0 R >>');
     tambah('<< /Type /Pages /Kids [' + kanak.join(' ') + '] /Count ' + halaman.length + ' >>');
     tambah('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
     tambah('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
 
+    imejUnik.forEach(function (imej) {
+      tambah('<< /Type /XObject /Subtype /Image /Width ' + imej.lebar +
+        ' /Height ' + imej.tinggi + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 ' +
+        '/Filter /DCTDecode /Length ' + imej.bait.length + ' >>\nstream\n' +
+        baitKeRentetan(imej.bait) + '\nendstream');
+    });
+
     halaman.forEach(function (unsur, idx) {
       var nAliran = nPertama + idx * 2 + 1;
       tambah('<< /Type /Page /Parent ' + nPages + ' 0 R ' +
         '/MediaBox [0 0 ' + LEBAR + ' ' + TINGGI + '] ' +
-        '/Resources << /Font << /F1 ' + nFon1 + ' 0 R /F2 ' + nFon2 + ' 0 R >> >> ' +
+        '/Resources << /Font << /F1 ' + nFon1 + ' 0 R /F2 ' + nFon2 + ' 0 R >>' +
+        sumberImej + ' >> ' +
         '/Contents ' + nAliran + ' 0 R >>');
-      var isi = aliran(unsur);
+      var isi = aliran(unsur, namaImej);
       tambah('<< /Length ' + isi.length + ' >>\nstream\n' + isi + '\nendstream');
     });
 
@@ -275,6 +371,7 @@ window.CT = window.CT || {};
     JIDAR: JIDAR,
     lebarTeks: lebarTeks,
     balut: balut,
+    muatImej: muatImej,
     susun: susun,
     jana: jana,
     muatTurun: muatTurun

@@ -2846,11 +2846,52 @@ window.CT = window.CT || {};
     return keluar;
   }
 
+  /* ---------- Imej ----------
+
+     PDF menerima JPEG terus melalui penapis DCTDecode, tanpa perlu memampat
+     apa-apa sendiri. Jadi logo dilukis pada kanvas di atas latar putih (JPEG
+     tiada lut sinar), kemudian bait JPEG itu dibenamkan apa adanya. Ini cara
+     paling kecil dan paling serasi yang boleh dibuat tanpa pustaka luar.
+
+     Kanvas boleh menjadi "tainted" apabila fail dibuka terus dari cakera
+     (protokol file:), dan toDataURL akan gagal. Pemanggil mesti bersedia
+     meneruskan tanpa imej. */
+  function muatImej(sumber, lebarPiksel) {
+    return new Promise(function (terima, tolak) {
+      var imej = new Image();
+      imej.onload = function () {
+        try {
+          var lebar = Math.min(lebarPiksel || 900, imej.naturalWidth);
+          var tinggi = Math.round(lebar * (imej.naturalHeight / imej.naturalWidth));
+
+          var kanvas = document.createElement('canvas');
+          kanvas.width = lebar;
+          kanvas.height = tinggi;
+          var konteks = kanvas.getContext('2d');
+          konteks.fillStyle = '#ffffff';
+          konteks.fillRect(0, 0, lebar, tinggi);
+          konteks.drawImage(imej, 0, 0, lebar, tinggi);
+
+          var dataUri = kanvas.toDataURL('image/jpeg', 0.92);
+          var base64 = dataUri.slice(dataUri.indexOf(',') + 1);
+          var mentah = atob(base64);
+          var bait = new Uint8Array(mentah.length);
+          for (var i = 0; i < mentah.length; i++) { bait[i] = mentah.charCodeAt(i); }
+
+          terima({ bait: bait, lebar: lebar, tinggi: tinggi });
+        } catch (e) { tolak(e); }
+      };
+      imej.onerror = function () { tolak(new Error('Imej tidak dapat dimuat.')); };
+      imej.src = sumber;
+    });
+  }
+
   /* ---------- Susun atur ---------- */
 
   /* blok: senarai arahan.
        { teks, saiz, tebal, tengah, kiri }   satu perenggan
        { label, nilai, lajur }               baris dua lajur, contoh "Nama : Ali"
+       { imej, lebar, tengah }               imej daripada muatImej()
        { ruang }                             ruang menegak dalam unit PDF
        { garis }                             garis mendatar penuh lebar
 
@@ -2884,6 +2925,19 @@ window.CT = window.CT || {};
         ruangCukup(10);
         semasa.push({ jenis: 'garis', y: y - 4 });
         y -= 10;
+        return;
+      }
+
+      if (b.imej) {
+        var lebarImej = b.lebar || 180;
+        var tinggiImej = lebarImej * (b.imej.tinggi / b.imej.lebar);
+        ruangCukup(tinggiImej);
+        var xImej = b.tengah === false ? JIDAR : (LEBAR - lebarImej) / 2;
+        semasa.push({
+          jenis: 'imej', imej: b.imej,
+          x: xImej, y: y - tinggiImej, w: lebarImej, h: tinggiImej
+        });
+        y -= tinggiImej;
         return;
       }
 
@@ -2927,9 +2981,14 @@ window.CT = window.CT || {};
 
   /* ---------- Penulis fail ---------- */
 
-  function aliran(unsur) {
+  function aliran(unsur, namaImej) {
     var keluar = [];
     unsur.forEach(function (x) {
+      if (x.jenis === 'imej') {
+        keluar.push('q ' + x.w.toFixed(2) + ' 0 0 ' + x.h.toFixed(2) + ' ' +
+          x.x.toFixed(2) + ' ' + x.y.toFixed(2) + ' cm /' + namaImej(x.imej) + ' Do Q');
+        return;
+      }
       if (x.jenis === 'garis') {
         keluar.push('0.6 w ' + JIDAR + ' ' + x.y.toFixed(2) + ' m ' +
           (LEBAR - JIDAR) + ' ' + x.y.toFixed(2) + ' l S');
@@ -2941,6 +3000,18 @@ window.CT = window.CT || {};
     return keluar.join('\n');
   }
 
+  /* Bait mentah ditukar kepada rentetan satu-bait-satu-aksara. Dipotong
+     kepada kepingan kerana String.fromCharCode.apply melimpahkan tindanan
+     panggilan apabila tatasusunan terlalu panjang. */
+  function baitKeRentetan(bait) {
+    var kepingan = [];
+    var saiz = 8192;
+    for (var i = 0; i < bait.length; i += saiz) {
+      kepingan.push(String.fromCharCode.apply(null, bait.subarray(i, i + saiz)));
+    }
+    return kepingan.join('');
+  }
+
   function jana(blok, meta) {
     meta = meta || {};
     var halaman = susun(blok);
@@ -2948,28 +3019,53 @@ window.CT = window.CT || {};
     var objek = [];                   // objek[i] ialah objek nombor i+1
     function tambah(isi) { objek.push(isi); return objek.length; }
 
+    /* Imej yang benar-benar digunakan dikumpul dahulu. Imej yang sama pada
+       beberapa halaman hanya dibenamkan sekali. */
+    var imejUnik = [];
+    halaman.forEach(function (unsur) {
+      unsur.forEach(function (x) {
+        if (x.jenis === 'imej' && imejUnik.indexOf(x.imej) === -1) { imejUnik.push(x.imej); }
+      });
+    });
+    function namaImej(imej) { return 'Im' + (imejUnik.indexOf(imej) + 1); }
+
     /* Nombor objek dikira dahulu supaya rujukan silang tepat. */
     var nKatalog = 1;
     var nPages = 2;
     var nFon1 = 3;
     var nFon2 = 4;
-    var nPertama = 5;                 // setiap halaman: objek halaman + aliran
+    var nImejPertama = 5;
+    var nPertama = nImejPertama + imejUnik.length;   // halaman: objek + aliran
 
     var kanak = [];
     for (var i = 0; i < halaman.length; i++) { kanak.push((nPertama + i * 2) + ' 0 R'); }
+
+    var sumberImej = imejUnik.length
+      ? ' /XObject << ' + imejUnik.map(function (imej, idx) {
+        return '/' + namaImej(imej) + ' ' + (nImejPertama + idx) + ' 0 R';
+      }).join(' ') + ' >>'
+      : '';
 
     tambah('<< /Type /Catalog /Pages ' + nPages + ' 0 R >>');
     tambah('<< /Type /Pages /Kids [' + kanak.join(' ') + '] /Count ' + halaman.length + ' >>');
     tambah('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
     tambah('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
 
+    imejUnik.forEach(function (imej) {
+      tambah('<< /Type /XObject /Subtype /Image /Width ' + imej.lebar +
+        ' /Height ' + imej.tinggi + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 ' +
+        '/Filter /DCTDecode /Length ' + imej.bait.length + ' >>\nstream\n' +
+        baitKeRentetan(imej.bait) + '\nendstream');
+    });
+
     halaman.forEach(function (unsur, idx) {
       var nAliran = nPertama + idx * 2 + 1;
       tambah('<< /Type /Page /Parent ' + nPages + ' 0 R ' +
         '/MediaBox [0 0 ' + LEBAR + ' ' + TINGGI + '] ' +
-        '/Resources << /Font << /F1 ' + nFon1 + ' 0 R /F2 ' + nFon2 + ' 0 R >> >> ' +
+        '/Resources << /Font << /F1 ' + nFon1 + ' 0 R /F2 ' + nFon2 + ' 0 R >>' +
+        sumberImej + ' >> ' +
         '/Contents ' + nAliran + ' 0 R >>');
-      var isi = aliran(unsur);
+      var isi = aliran(unsur, namaImej);
       tambah('<< /Length ' + isi.length + ' >>\nstream\n' + isi + '\nendstream');
     });
 
@@ -3023,6 +3119,7 @@ window.CT = window.CT || {};
     JIDAR: JIDAR,
     lebarTeks: lebarTeks,
     balut: balut,
+    muatImej: muatImej,
     susun: susun,
     jana: jana,
     muatTurun: muatTurun
@@ -3102,27 +3199,43 @@ window.CT = window.CT || {};
       u.hariIni() + '.pdf';
   }
 
+  /* Kepala surat ialah logo rasmi UIS, bukan taip semula namanya: logo itu
+     sendiri sudah membawa nama universiti dalam tiga bahasa. Jika logo tidak
+     dapat dimuat (fail tiada, atau kanvas tersekat kerana fail dibuka terus
+     dari cakera), surat tetap dijana dengan kepala teks. */
+  function blokKepala(logo) {
+    if (logo) {
+      return [
+        { ruang: 2 },
+        { imej: logo, lebar: 216, tengah: true },
+        { ruang: 14 },
+        { garis: true },
+        { ruang: 16 }
+      ];
+    }
+    return [
+      { teks: 'UNIVERSITI ISLAM SELANGOR', saiz: 14, tebal: true, tengah: true },
+      { ruang: 8 },
+      { garis: true },
+      { ruang: 12 }
+    ];
+  }
+
   /* Satu format untuk semua pelajar. Hanya nama, matrik, tahap dan senarai
      tarikh berubah — itulah sebabnya surat ini boleh dijana, bukan ditaip. */
-  function blokSurat(murid, k) {
+  function blokSurat(murid, k, logo) {
     var mula = CT.sukatan.tarikhMula();
     var akhir = CT.sukatan.tarikhAkhir();
-    var blok = [];
-
-    blok.push({ teks: 'UNIVERSITI ISLAM SELANGOR', saiz: 14, tebal: true, tengah: true });
-    blok.push({ teks: 'PROGRAM TAHFIZ AL-QURAN', saiz: 10.5, tengah: true });
-    blok.push({ ruang: 6 });
-    blok.push({ garis: true });
-    blok.push({ ruang: 10 });
+    var blok = blokKepala(logo);
 
     blok.push({ teks: 'Tarikh: ' + u.tarikhRingkas(u.hariIni()), saiz: 10.5 });
-    blok.push({ ruang: 16 });
+    blok.push({ ruang: 14 });
 
     blok.push({
       teks: 'NOTIS AMARAN KETIDAKHADIRAN KELAS TANPA MAKLUMAN',
       saiz: 12, tebal: true, tengah: true
     });
-    blok.push({ ruang: 18 });
+    blok.push({ ruang: 16 });
 
     [
       ['Nama pelajar', murid.nama || '-'],
@@ -3134,7 +3247,7 @@ window.CT = window.CT || {};
       blok.push({ label: baris[0], nilai: baris[1], saiz: 11 });
     });
 
-    blok.push({ ruang: 16 });
+    blok.push({ ruang: 14 });
     blok.push({ teks: 'Dengan hormatnya perkara di atas dirujuk.', saiz: 11 });
     blok.push({ ruang: 12 });
 
@@ -3148,7 +3261,7 @@ window.CT = window.CT || {};
     blok.push({ ruang: 10 });
 
     k.tarikh.forEach(function (t, i) {
-      blok.push({ teks: (i + 1) + '. ' + u.tarikhPenuh(t), saiz: 11, kiri: 28 });
+      blok.push({ teks: (i + 1) + '. ' + u.tarikhPenuh(t), saiz: 11, kiri: 28, tinggiBaris: 14.5 });
     });
 
     blok.push({ ruang: 14 });
@@ -3166,16 +3279,14 @@ window.CT = window.CT || {};
         'halaqah dalam tempoh tujuh (7) hari dari tarikh notis ini.'
     });
 
-    blok.push({ ruang: 18 });
+    blok.push({ ruang: 16 });
     blok.push({ teks: 'Sekian, terima kasih.', saiz: 11 });
-    blok.push({ ruang: 48 });
+    blok.push({ ruang: 44 });
 
     blok.push({ teks: '.............................................', saiz: 11 });
     blok.push({ teks: 'Guru Halaqah', saiz: 11 });
-    blok.push({ teks: 'Program Tahfiz Al-Quran', saiz: 10.5 });
-    blok.push({ teks: 'Universiti Islam Selangor', saiz: 10.5 });
 
-    blok.push({ ruang: 24 });
+    blok.push({ ruang: 18 });
     blok.push({
       saiz: 8.5,
       teks: 'Dijana oleh e-Dawam pada ' + u.tarikhRingkas(u.hariIni()) + ', ' +
@@ -3185,10 +3296,32 @@ window.CT = window.CT || {};
     return blok;
   }
 
+  /* Sumber logo sama seperti tab Utama: binaan satu fail membenamkannya
+     sebagai data URI, selainnya ia datang daripada folder assets. */
+  function sumberLogo() {
+    if (typeof window.CT_LOGO_TERBENAM === 'string' && window.CT_LOGO_TERBENAM) {
+      return window.CT_LOGO_TERBENAM;
+    }
+    return window.CT_TIADA_FAIL_LOGO ? null : 'assets/logo-uis.png';
+  }
+
+  /* Logo perlu dimuat dan ditukar kepada JPEG dahulu, jadi penjanaan surat
+     tidak boleh segerak. Kegagalan memuat logo bukan kegagalan surat: surat
+     tetap dikeluarkan dengan kepala teks. */
   function muatTurun(murid, k) {
     var keadaanMurid = k || keadaan(murid);
-    CT.pdf.muatTurun(namaFail(murid), blokSurat(murid, keadaanMurid));
-    return keadaanMurid;
+    var sumber = sumberLogo();
+
+    function tulis(logo) {
+      CT.pdf.muatTurun(namaFail(murid), blokSurat(murid, keadaanMurid, logo));
+      return { keadaan: keadaanMurid, adaLogo: !!logo };
+    }
+
+    if (!sumber) { return Promise.resolve(tulis(null)); }
+    return CT.pdf.muatImej(sumber, 900).then(tulis, function (e) {
+      console.warn('Logo tidak dapat dimasukkan ke dalam surat:', e.message);
+      return tulis(null);
+    });
   }
 
   CT.bar = {
@@ -3197,6 +3330,8 @@ window.CT = window.CT || {};
     keadaan: keadaan,
     senaraiLayak: senaraiLayak,
     blokSurat: blokSurat,
+    blokKepala: blokKepala,
+    sumberLogo: sumberLogo,
     namaFail: namaFail,
     muatTurun: muatTurun
   };
@@ -6480,9 +6615,19 @@ CT.views.murid = (function () {
       '<button class="butang butang-bahaya butang-penuh jarak-atas" type="button" ' +
       'data-surat>Muat turun surat amaran (PDF)</button>';
 
-    kad.querySelector('[data-surat]').addEventListener('click', function () {
-      CT.bar.muatTurun(m, k);
-      CT.ui.toast('Surat amaran dimuat turun.');
+    var butangSurat = kad.querySelector('[data-surat]');
+    butangSurat.addEventListener('click', function () {
+      butangSurat.disabled = true;
+      butangSurat.textContent = 'Menyediakan surat...';
+      CT.bar.muatTurun(m, k).then(function () {
+        butangSurat.disabled = false;
+        butangSurat.textContent = 'Muat turun surat amaran (PDF)';
+        CT.ui.toast('Surat amaran dimuat turun.');
+      }, function (e) {
+        butangSurat.disabled = false;
+        butangSurat.textContent = 'Muat turun surat amaran (PDF)';
+        CT.ui.toast('Surat tidak dapat dijana: ' + e.message);
+      });
     });
     return kad;
   }
@@ -8727,7 +8872,7 @@ window.CT = window.CT || {};
 
   /* Versi aplikasi. Naikkan bersama VERSI dalam sw.js setiap kali kod diubah,
      supaya guru boleh mengesahkan binaan mana yang sedang berjalan. */
-  CT.VERSI = '1.16.0';
+  CT.VERSI = '1.16.1';
 
   var TAB = ['utama', 'murid', 'kehadiran', 'kalendar', 'rekod', 'sukatan',
     'quran', 'nota'];

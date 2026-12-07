@@ -302,9 +302,19 @@ CT.views.murid = (function () {
       '<button class="butang butang-bahaya butang-penuh jarak-atas" type="button" ' +
       'data-surat>Muat turun surat amaran (PDF)</button>';
 
-    kad.querySelector('[data-surat]').addEventListener('click', function () {
-      CT.bar.muatTurun(m, k);
-      CT.ui.toast('Surat amaran dimuat turun.');
+    var butangSurat = kad.querySelector('[data-surat]');
+    butangSurat.addEventListener('click', function () {
+      butangSurat.disabled = true;
+      butangSurat.textContent = 'Menyediakan surat...';
+      CT.bar.muatTurun(m, k).then(function () {
+        butangSurat.disabled = false;
+        butangSurat.textContent = 'Muat turun surat amaran (PDF)';
+        CT.ui.toast('Surat amaran dimuat turun.');
+      }, function (e) {
+        butangSurat.disabled = false;
+        butangSurat.textContent = 'Muat turun surat amaran (PDF)';
+        CT.ui.toast('Surat tidak dapat dijana: ' + e.message);
+      });
     });
     return kad;
   }

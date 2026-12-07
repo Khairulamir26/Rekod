@@ -330,6 +330,17 @@ muncul dalam profilnya dengan senarai tarikh dan butang
 tahap Hifz/I'adah, halaqah dan senarai tarikh yang berubah. Surat rasmi satu
 muka surat, dengan ruang tandatangan guru halaqah.
 
+Kepala surat ialah **logo rasmi UIS** (`assets/logo-uis.png`), bukan nama
+universiti yang ditaip semula — logo itu sendiri sudah membawa nama dalam tiga
+bahasa. Ia dibenamkan sebagai imej JPEG di tengah, diikuti satu garis mendatar.
+Jika logo tidak dapat dimuat (fail tiada, atau kanvas tersekat kerana fail
+dibuka terus dari cakera melalui `file:`), surat tetap dijana dengan kepala
+teks sebagai ganti. Binaan satu fail membenamkan logo sebagai data URI, jadi
+kepala logo berfungsi dalam kedua-dua binaan.
+
+Jarak susun atur ditala supaya surat kekal **satu muka surat** sehingga lapan
+tarikh ketidakhadiran.
+
 **PDF.** `js/pdf.js` menulis fail PDF 1.4 terus, tanpa pustaka luar, supaya
 penjanaan surat berfungsi sepenuhnya di luar talian. Ia menggunakan fon asas
 Helvetica dan Helvetica-Bold yang wajib ada pada setiap pembaca PDF, jadi tiada
@@ -338,7 +349,15 @@ metrik Helvetica rasmi, jadi pembalutan baris dan penengahan teks tepat.
 Penjajaran dua lajur (contoh `Nama pelajar : Ali`) menggunakan jenis blok
 `{ label, nilai }` yang melukis label dan nilai pada kedudukan x tetap — ruang
 berganda tidak boleh digunakan kerana pembalut baris memisahkan teks pada
-ruang putih. Hadnya: teks sahaja, huruf Latin sahaja, tiada gambar.
+ruang putih.
+
+Imej disokong melalui `CT.pdf.muatImej(sumber, lebarPiksel)`: imej dilukis
+pada kanvas di atas latar putih, ditukar kepada JPEG, dan dibenamkan sebagai
+XObject `/DCTDecode`. PDF menerima JPEG terus, jadi tiada pemampatan perlu
+ditulis sendiri. Imej yang sama pada beberapa halaman hanya dibenamkan sekali.
+Oleh kerana imej perlu dimuat dahulu, `CT.bar.muatTurun()` memulangkan Promise.
+
+Hadnya: teks dan imej JPEG sahaja, huruf Latin sahaja, tiada jadual.
 
 ## 12. Reset kehadiran semester
 

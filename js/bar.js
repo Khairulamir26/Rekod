@@ -67,27 +67,43 @@ window.CT = window.CT || {};
       u.hariIni() + '.pdf';
   }
 
+  /* Kepala surat ialah logo rasmi UIS, bukan taip semula namanya: logo itu
+     sendiri sudah membawa nama universiti dalam tiga bahasa. Jika logo tidak
+     dapat dimuat (fail tiada, atau kanvas tersekat kerana fail dibuka terus
+     dari cakera), surat tetap dijana dengan kepala teks. */
+  function blokKepala(logo) {
+    if (logo) {
+      return [
+        { ruang: 2 },
+        { imej: logo, lebar: 216, tengah: true },
+        { ruang: 14 },
+        { garis: true },
+        { ruang: 16 }
+      ];
+    }
+    return [
+      { teks: 'UNIVERSITI ISLAM SELANGOR', saiz: 14, tebal: true, tengah: true },
+      { ruang: 8 },
+      { garis: true },
+      { ruang: 12 }
+    ];
+  }
+
   /* Satu format untuk semua pelajar. Hanya nama, matrik, tahap dan senarai
      tarikh berubah — itulah sebabnya surat ini boleh dijana, bukan ditaip. */
-  function blokSurat(murid, k) {
+  function blokSurat(murid, k, logo) {
     var mula = CT.sukatan.tarikhMula();
     var akhir = CT.sukatan.tarikhAkhir();
-    var blok = [];
-
-    blok.push({ teks: 'UNIVERSITI ISLAM SELANGOR', saiz: 14, tebal: true, tengah: true });
-    blok.push({ teks: 'PROGRAM TAHFIZ AL-QURAN', saiz: 10.5, tengah: true });
-    blok.push({ ruang: 6 });
-    blok.push({ garis: true });
-    blok.push({ ruang: 10 });
+    var blok = blokKepala(logo);
 
     blok.push({ teks: 'Tarikh: ' + u.tarikhRingkas(u.hariIni()), saiz: 10.5 });
-    blok.push({ ruang: 16 });
+    blok.push({ ruang: 14 });
 
     blok.push({
       teks: 'NOTIS AMARAN KETIDAKHADIRAN KELAS TANPA MAKLUMAN',
       saiz: 12, tebal: true, tengah: true
     });
-    blok.push({ ruang: 18 });
+    blok.push({ ruang: 16 });
 
     [
       ['Nama pelajar', murid.nama || '-'],
@@ -99,7 +115,7 @@ window.CT = window.CT || {};
       blok.push({ label: baris[0], nilai: baris[1], saiz: 11 });
     });
 
-    blok.push({ ruang: 16 });
+    blok.push({ ruang: 14 });
     blok.push({ teks: 'Dengan hormatnya perkara di atas dirujuk.', saiz: 11 });
     blok.push({ ruang: 12 });
 
@@ -113,7 +129,7 @@ window.CT = window.CT || {};
     blok.push({ ruang: 10 });
 
     k.tarikh.forEach(function (t, i) {
-      blok.push({ teks: (i + 1) + '. ' + u.tarikhPenuh(t), saiz: 11, kiri: 28 });
+      blok.push({ teks: (i + 1) + '. ' + u.tarikhPenuh(t), saiz: 11, kiri: 28, tinggiBaris: 14.5 });
     });
 
     blok.push({ ruang: 14 });
@@ -131,16 +147,14 @@ window.CT = window.CT || {};
         'halaqah dalam tempoh tujuh (7) hari dari tarikh notis ini.'
     });
 
-    blok.push({ ruang: 18 });
+    blok.push({ ruang: 16 });
     blok.push({ teks: 'Sekian, terima kasih.', saiz: 11 });
-    blok.push({ ruang: 48 });
+    blok.push({ ruang: 44 });
 
     blok.push({ teks: '.............................................', saiz: 11 });
     blok.push({ teks: 'Guru Halaqah', saiz: 11 });
-    blok.push({ teks: 'Program Tahfiz Al-Quran', saiz: 10.5 });
-    blok.push({ teks: 'Universiti Islam Selangor', saiz: 10.5 });
 
-    blok.push({ ruang: 24 });
+    blok.push({ ruang: 18 });
     blok.push({
       saiz: 8.5,
       teks: 'Dijana oleh e-Dawam pada ' + u.tarikhRingkas(u.hariIni()) + ', ' +
@@ -150,10 +164,32 @@ window.CT = window.CT || {};
     return blok;
   }
 
+  /* Sumber logo sama seperti tab Utama: binaan satu fail membenamkannya
+     sebagai data URI, selainnya ia datang daripada folder assets. */
+  function sumberLogo() {
+    if (typeof window.CT_LOGO_TERBENAM === 'string' && window.CT_LOGO_TERBENAM) {
+      return window.CT_LOGO_TERBENAM;
+    }
+    return window.CT_TIADA_FAIL_LOGO ? null : 'assets/logo-uis.png';
+  }
+
+  /* Logo perlu dimuat dan ditukar kepada JPEG dahulu, jadi penjanaan surat
+     tidak boleh segerak. Kegagalan memuat logo bukan kegagalan surat: surat
+     tetap dikeluarkan dengan kepala teks. */
   function muatTurun(murid, k) {
     var keadaanMurid = k || keadaan(murid);
-    CT.pdf.muatTurun(namaFail(murid), blokSurat(murid, keadaanMurid));
-    return keadaanMurid;
+    var sumber = sumberLogo();
+
+    function tulis(logo) {
+      CT.pdf.muatTurun(namaFail(murid), blokSurat(murid, keadaanMurid, logo));
+      return { keadaan: keadaanMurid, adaLogo: !!logo };
+    }
+
+    if (!sumber) { return Promise.resolve(tulis(null)); }
+    return CT.pdf.muatImej(sumber, 900).then(tulis, function (e) {
+      console.warn('Logo tidak dapat dimasukkan ke dalam surat:', e.message);
+      return tulis(null);
+    });
   }
 
   CT.bar = {
@@ -162,6 +198,8 @@ window.CT = window.CT || {};
     keadaan: keadaan,
     senaraiLayak: senaraiLayak,
     blokSurat: blokSurat,
+    blokKepala: blokKepala,
+    sumberLogo: sumberLogo,
     namaFail: namaFail,
     muatTurun: muatTurun
   };
